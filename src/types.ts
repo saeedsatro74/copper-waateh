@@ -140,13 +140,15 @@ export interface LooseItem {
   notes?: string;
 }
 
+export type UserRole = 'manager' | 'warehouse' | 'seller' | 'admin';
+
 export interface User {
   id: string;
   fullName: string;
   username: string;
   password?: string;
   mobile: string;
-  role: 'manager' | 'admin';
+  role: UserRole;
   createdAt: string;
 }
 
@@ -338,6 +340,21 @@ export interface Cheque {
   customerName: string;
 }
 
+export interface ConsumableItem {
+  id: string;
+  code: string;
+  brand: Brand;
+  thickness: Thickness;
+  diameter: Diameter;
+  weightKg: number;
+  purpose: string;
+  sourceCategory: string;
+  sourceCode: string;
+  date: string;
+  registeredBy: string;
+  notes?: string;
+}
+
 export interface InventoryState {
   pallets: PalletItem[];
   reels: StandaloneReelItem[];
@@ -345,6 +362,7 @@ export interface InventoryState {
   branches: BranchItem[];
   loose: LooseItem[];
   consignments: ConsignmentItem[];
+  consumables?: ConsumableItem[];
   transactions: Transaction[];
   invoices: Invoice[];
   users: User[];

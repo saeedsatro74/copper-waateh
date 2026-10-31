@@ -15,7 +15,8 @@ export const PalletCard: React.FC<PalletCardProps> = ({
   pallet,
   onOpenInvoiceModal,
 }) => {
-  const { unpackPallet, selectedItems, toggleSelectItem, deleteInventoryItem, state } = useInventory();
+  const { unpackPallet, selectedItems, toggleSelectItem, deleteInventoryItem, state, currentUser } = useInventory();
+  const isSeller = currentUser?.role === 'seller';
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const unitSettings = state.warehouseProfile.unitSettings;
@@ -120,13 +121,15 @@ export const PalletCard: React.FC<PalletCardProps> = ({
                   <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-600" />
                   <span>پلمپ</span>
                 </span>
-                <button
-                  onClick={() => setShowDeleteConfirm(true)}
-                  className="p-1 sm:p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                  title="حذف پالت از انبار"
-                >
-                  <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </button>
+                {!isSeller && (
+                  <button
+                    onClick={() => setShowDeleteConfirm(true)}
+                    className="p-1 sm:p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                    title="حذف پالت از انبار"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -203,15 +206,17 @@ export const PalletCard: React.FC<PalletCardProps> = ({
       </div>
 
       {/* Footer Actions */}
-      <div className="p-2.5 sm:p-3 bg-slate-50 border-t border-slate-100 space-y-1.5">
-        <button
-          onClick={() => unpackPallet(pallet.id)}
-          className="w-full flex items-center justify-center space-x-1.5 space-x-reverse px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold transition-all shadow-xs cursor-pointer"
-        >
-          <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
-          <span>باز کردن پالت (انتقال به قرقره‌ها)</span>
-        </button>
-      </div>
+      {!isSeller && (
+        <div className="p-2.5 sm:p-3 bg-slate-50 border-t border-slate-100 space-y-1.5">
+          <button
+            onClick={() => unpackPallet(pallet.id)}
+            className="w-full flex items-center justify-center space-x-1.5 space-x-reverse px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold transition-all shadow-xs cursor-pointer"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
+            <span>باز کردن پالت (انتقال به قرقره‌ها)</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

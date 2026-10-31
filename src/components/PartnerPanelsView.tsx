@@ -10,24 +10,27 @@ import {
   Eye,
   CheckCircle2,
   Clock,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 import { AdjustBalanceModal } from './AdjustBalanceModal';
 import { formatKg, formatToman, formatPersianNumber } from '../utils/persian';
-import { Invoice } from '../types';
+import { Invoice, Cheque } from '../types';
 
 interface PartnerPanelsViewProps {
   onViewInvoice?: (invoice: Invoice) => void;
 }
 
 export const PartnerPanelsView: React.FC<PartnerPanelsViewProps> = ({ onViewInvoice }) => {
-  const { state, clearCheque, updateChequeStatus } = useInventory();
+  const { state, clearCheque, updateChequeStatus, deleteCheque } = useInventory();
 
   const [activePanel, setActivePanel] = useState<'partner1' | 'partner2' | 'shared'>('partner1');
 
   // Modal State
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
   const [modalDefaultAccount, setModalDefaultAccount] = useState<'partner1' | 'partner2' | 'shared'>('partner1');
+  const [chequeToDelete, setChequeToDelete] = useState<Cheque | null>(null);
 
   const partnerInfo = state.warehouseProfile.partnerInfo;
   const p1Name = partnerInfo?.partner1Name || 'شریک اول (مدیر ۱)';
@@ -543,6 +546,13 @@ export const PartnerPanelsView: React.FC<PartnerPanelsViewProps> = ({ onViewInvo
                             >
                               عودت چک
                             </button>
+                            <button
+                              onClick={() => setChequeToDelete(ch)}
+                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer mr-0.5"
+                              title="حذف کامل این چک"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         ) : (
                           <div className="flex items-center justify-center gap-1">
@@ -555,6 +565,13 @@ export const PartnerPanelsView: React.FC<PartnerPanelsViewProps> = ({ onViewInvo
                               title="تغییر وضعیت مجدد جهت اصلاح خطاهای احتمالی"
                             >
                               اصلاح وضعیت
+                            </button>
+                            <button
+                              onClick={() => setChequeToDelete(ch)}
+                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer mr-0.5"
+                              title="حذف کامل این چک"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         )}
@@ -573,17 +590,26 @@ export const PartnerPanelsView: React.FC<PartnerPanelsViewProps> = ({ onViewInvo
                   <div key={ch.id} className={`p-3 space-y-2 ${chStatus === 'cleared' ? 'bg-emerald-50/10' : chStatus === 'bounced' ? 'bg-rose-50/10' : ''}`}>
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-xs text-slate-900">چک {ch.chequeNumber} - {ch.bankName}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                        chStatus === 'cleared'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : chStatus === 'bounced'
-                          ? 'bg-rose-50 text-rose-700 border-rose-200'
-                          : chStatus === 'returned'
-                          ? 'bg-slate-100 text-slate-700 border-slate-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                      }`}>
-                        {chStatus === 'cleared' ? 'وصول شده' : chStatus === 'bounced' ? 'برگشت خورده' : chStatus === 'returned' ? 'عودت شده' : 'در انتظار وصول'}
-                      </span>
+                      <div className="flex items-center gap-1">
+                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                          chStatus === 'cleared'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : chStatus === 'bounced'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : chStatus === 'returned'
+                            ? 'bg-slate-100 text-slate-700 border-slate-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}>
+                          {chStatus === 'cleared' ? 'وصول شده' : chStatus === 'bounced' ? 'برگشت خورده' : chStatus === 'returned' ? 'عودت شده' : 'در انتظار وصول'}
+                        </span>
+                        <button
+                          onClick={() => setChequeToDelete(ch)}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                          title="حذف چک"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                     <div className="flex items-center justify-between text-xs text-slate-500">
                       <span>مشتری: {ch.customerName}</span>
@@ -633,6 +659,44 @@ export const PartnerPanelsView: React.FC<PartnerPanelsViewProps> = ({ onViewInvo
           </div>
         )}
       </div>
+
+      {/* Delete Cheque Confirmation Modal */}
+      {chequeToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-5 text-right space-y-4">
+            <h3 className="font-black text-slate-900 text-base flex items-center gap-2">
+              <Trash2 className="w-5 h-5 text-rose-600" />
+              <span>حذف چک</span>
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              آیا از حذف کامل چک شماره <strong>{chequeToDelete.chequeNumber}</strong> به مبلغ <strong>{formatToman(chequeToDelete.amount)}</strong> اطمینان دارید؟
+            </p>
+            {chequeToDelete.status === 'cleared' && (
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-bold flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>این چک قبلاً پاس شده بود؛ مبلغ آن از موجودی نقد حساب کسر خواهد شد.</span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 justify-end pt-2">
+              <button
+                onClick={() => setChequeToDelete(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                onClick={() => {
+                  deleteCheque(chequeToDelete.id);
+                  setChequeToDelete(null);
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-black rounded-xl cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                بله، حذف شود
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Adjust Balance Modal */}
       <AdjustBalanceModal

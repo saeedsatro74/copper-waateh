@@ -30,6 +30,7 @@ import { DeductReelModal } from './DeductReelModal';
 import { DeductCoilModal } from './DeductCoilModal';
 import { DeductBranchModal } from './DeductBranchModal';
 import { ConsignmentsView } from './ConsignmentsView';
+import { RecordConsumableModal } from './RecordConsumableModal';
 import {
   Brand,
   Thickness,
@@ -64,6 +65,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 }) => {
   const {
     state,
+    currentUser,
     unpackReelToLoose,
     unpackCoilToLoose,
     unpackBranchToLoose,
@@ -78,7 +80,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     updateWarehouseProfile,
   } = useInventory();
 
-  const [activeCategory, setActiveCategory] = useState<Category | 'consignment'>('pallet');
+  const isSeller = currentUser?.role === 'seller';
+  const [activeCategory, setActiveCategory] = useState<Category | 'consignment' | 'consumable'>('pallet');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterBrand, setFilterBrand] = useState<string>('all');
   const [filterThickness, setFilterThickness] = useState<string>('all');
@@ -93,6 +96,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [selectedBranchItem, setSelectedBranchItem] = useState<BranchItem | null>(null);
   const [deductBranchModalOpen, setDeductBranchModalOpen] = useState<boolean>(false);
   const [isConsignmentModalOpen, setIsConsignmentModalOpen] = useState<boolean>(false);
+  const [recordConsumableModalOpen, setRecordConsumableModalOpen] = useState<boolean>(false);
   const [itemToDelete, setItemToDelete] = useState<{ category: Category; id: string; title: string } | null>(null);
   const [isDeletingItem, setIsDeletingItem] = useState(false);
 
@@ -312,15 +316,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
 
           {/* Quick Action Buttons */}
-          <div className="flex items-center space-x-2 space-x-reverse shrink-0">
-            <button
-              onClick={onOpenStockEntryModal}
-              className="flex items-center justify-center space-x-1.5 space-x-reverse px-3 py-1.5 sm:py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>ثبت ورودی جدید</span>
-            </button>
-          </div>
+          {!isSeller && (
+            <div className="flex items-center space-x-2 space-x-reverse shrink-0">
+              <button
+                onClick={onOpenStockEntryModal}
+                className="flex items-center justify-center space-x-1.5 space-x-reverse px-3 py-1.5 sm:py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap"
+              >
+                <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>ثبت ورودی جدید</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Brand, Thickness, Diameter Filters */}
@@ -445,13 +451,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             >
               لغو
             </button>
-            <button
-              onClick={() => setIsConsignmentModalOpen(true)}
-              className="flex items-center space-x-1.5 space-x-reverse px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-xs transition-all shadow-md cursor-pointer whitespace-nowrap"
-            >
-              <Handshake className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-800" />
-              <span className="text-slate-900">انتقال به امانی</span>
-            </button>
+            {!isSeller && (
+              <button
+                onClick={() => setIsConsignmentModalOpen(true)}
+                className="flex items-center space-x-1.5 space-x-reverse px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-black text-xs transition-all shadow-md cursor-pointer whitespace-nowrap"
+              >
+                <Handshake className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-800" />
+                <span className="text-slate-900">انتقال به امانی</span>
+              </button>
+            )}
             <button
               onClick={onOpenInvoiceModal}
               className="flex items-center space-x-1.5 space-x-reverse px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs transition-all shadow-md cursor-pointer whitespace-nowrap"
@@ -525,16 +533,30 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <span>خورده‌فروشی ({state.loose.length})</span>
         </button>
 
+        {!isSeller && (
+          <button
+            onClick={() => setActiveCategory('consignment')}
+            className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              activeCategory === 'consignment'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <Handshake className="w-3.5 h-3.5" />
+            <span>امانی‌ها ({(state.consignments || []).length})</span>
+          </button>
+        )}
+
         <button
-          onClick={() => setActiveCategory('consignment')}
+          onClick={() => setActiveCategory('consumable')}
           className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-            activeCategory === 'consignment'
+            activeCategory === 'consumable'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
-          <Handshake className="w-3.5 h-3.5" />
-          <span>امانی‌ها ({(state.consignments || []).length})</span>
+          <Scissors className="w-3.5 h-3.5" />
+          <span>مصرفی واته ({(state.consumables || []).length})</span>
         </button>
       </div>
 
@@ -620,19 +642,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[9px] sm:text-[10px]">
                               {reel.brand}
                             </span>
-                            <button
-                              onClick={() => {
-                                setItemToDelete({
-                                  category: 'reel',
-                                  id: reel.id,
-                                  title: `قرقره ${reel.reelCode}`,
-                                });
-                              }}
-                              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="حذف قرقره"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {!isSeller && (
+                              <button
+                                onClick={() => {
+                                  setItemToDelete({
+                                    category: 'reel',
+                                    id: reel.id,
+                                    title: `قرقره ${reel.reelCode}`,
+                                  });
+                                }}
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="حذف قرقره"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -653,26 +677,28 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
 
                       {/* Action Buttons for Reel */}
-                      <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5">
-                        <button
-                          onClick={() => {
-                            setSelectedReelItem(reel);
-                            setDeductReelModalOpen(true);
-                          }}
-                          className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
-                        >
-                          <Scissors className="w-3 h-3" />
-                          <span>برداشت جزئی</span>
-                        </button>
+                      {!isSeller && (
+                        <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => {
+                              setSelectedReelItem(reel);
+                              setDeductReelModalOpen(true);
+                            }}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
+                          >
+                            <Scissors className="w-3 h-3" />
+                            <span>برداشت جزئی</span>
+                          </button>
 
-                        <button
-                          onClick={() => unpackReelToLoose(reel.id)}
-                          className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
-                        >
-                          <ArrowRightLeft className="w-3 h-3 text-amber-700" />
-                          <span>تبدیل به خرده</span>
-                        </button>
-                      </div>
+                          <button
+                            onClick={() => unpackReelToLoose(reel.id)}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3 h-3 text-amber-700" />
+                            <span>تبدیل به خرده</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -735,19 +761,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[9px] sm:text-[10px]">
                               {coil.brand}
                             </span>
-                            <button
-                              onClick={() => {
-                                setItemToDelete({
-                                  category: 'coil',
-                                  id: coil.id,
-                                  title: `کلاف ${coil.code}`,
-                                });
-                              }}
-                              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="حذف کلاف"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {!isSeller && (
+                              <button
+                                onClick={() => {
+                                  setItemToDelete({
+                                    category: 'coil',
+                                    id: coil.id,
+                                    title: `کلاف ${coil.code}`,
+                                  });
+                                }}
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="حذف کلاف"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -768,28 +796,30 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
 
                       {/* Action Buttons for Coil */}
-                      <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5 mt-2">
-                        <button
-                          onClick={() => {
-                            setSelectedCoilItem(coil);
-                            setDeductCoilModalOpen(true);
-                          }}
-                          className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
-                        >
-                          <Scissors className="w-3 h-3" />
-                          <span>برداشت جزئی</span>
-                        </button>
+                      {!isSeller && (
+                        <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5 mt-2">
+                          <button
+                            onClick={() => {
+                              setSelectedCoilItem(coil);
+                              setDeductCoilModalOpen(true);
+                            }}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
+                          >
+                            <Scissors className="w-3 h-3" />
+                            <span>برداشت جزئی</span>
+                          </button>
 
-                        <button
-                          onClick={() => {
-                            unpackCoilToLoose(coil.id);
-                          }}
-                          className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
-                        >
-                          <ArrowRightLeft className="w-3 h-3 text-amber-700" />
-                          <span>تبدیل به خرده</span>
-                        </button>
-                      </div>
+                          <button
+                            onClick={() => {
+                              unpackCoilToLoose(coil.id);
+                            }}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3 h-3 text-amber-700" />
+                            <span>تبدیل به خرده</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -852,19 +882,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[9px] sm:text-[10px]">
                               {branch.brand}
                             </span>
-                            <button
-                              onClick={() => {
-                                setItemToDelete({
-                                  category: 'branch',
-                                  id: branch.id,
-                                  title: `بندیل شاخه ${branch.code}`,
-                                });
-                              }}
-                              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="حذف بندیل شاخه"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {!isSeller && (
+                              <button
+                                onClick={() => {
+                                  setItemToDelete({
+                                    category: 'branch',
+                                    id: branch.id,
+                                    title: `بندیل شاخه ${branch.code}`,
+                                  });
+                                }}
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="حذف بندیل شاخه"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -891,28 +923,30 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
 
                       {/* Action Buttons for Branch */}
-                      <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5 mt-2">
-                        <button
-                          onClick={() => {
-                            setSelectedBranchItem(branch);
-                            setDeductBranchModalOpen(true);
-                          }}
-                          className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
-                        >
-                          <Scissors className="w-3 h-3" />
-                          <span>برداشت جزئی</span>
-                        </button>
+                      {!isSeller && (
+                        <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5 mt-2">
+                          <button
+                            onClick={() => {
+                              setSelectedBranchItem(branch);
+                              setDeductBranchModalOpen(true);
+                            }}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
+                          >
+                            <Scissors className="w-3 h-3" />
+                            <span>برداشت جزئی</span>
+                          </button>
 
-                        <button
-                          onClick={() => {
-                            unpackBranchToLoose(branch.id);
-                          }}
-                          className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
-                        >
-                          <ArrowRightLeft className="w-3 h-3 text-amber-700" />
-                          <span>تبدیل به خرده</span>
-                        </button>
-                      </div>
+                          <button
+                            onClick={() => {
+                              unpackBranchToLoose(branch.id);
+                            }}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3 h-3 text-amber-700" />
+                            <span>تبدیل به خرده</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -975,19 +1009,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[9px] sm:text-[10px]">
                               {item.brand}
                             </span>
-                            <button
-                              onClick={() => {
-                                setItemToDelete({
-                                  category: 'loose',
-                                  id: item.id,
-                                  title: `بار خورده ${item.code}`,
-                                });
-                              }}
-                              className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="حذف آیتم خورده"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {!isSeller && (
+                              <button
+                                onClick={() => {
+                                  setItemToDelete({
+                                    category: 'loose',
+                                    id: item.id,
+                                    title: `بار خورده ${item.code}`,
+                                  });
+                                }}
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="حذف آیتم خورده"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -1019,18 +1055,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
 
                       {/* Deduct Button for Loose item */}
-                      <div className="pt-2 border-t border-slate-100 mt-2">
-                        <button
-                          onClick={() => {
-                            setSelectedLooseItem(item);
-                            setDeductLooseModalOpen(true);
-                          }}
-                          className="w-full flex items-center justify-center space-x-1.5 space-x-reverse px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
-                        >
-                          <MinusCircle className="w-3 h-3" />
-                          <span>برداشت / کسر بار</span>
-                        </button>
-                      </div>
+                      {!isSeller && (
+                        <div className="pt-2 border-t border-slate-100 mt-2">
+                          <button
+                            onClick={() => {
+                              setSelectedLooseItem(item);
+                              setDeductLooseModalOpen(true);
+                            }}
+                            className="w-full flex items-center justify-center space-x-1.5 space-x-reverse px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
+                          >
+                            <MinusCircle className="w-3 h-3" />
+                            <span>برداشت / کسر بار</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1045,7 +1083,77 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <ConsignmentsView onViewInvoice={onViewInvoice} />
           </div>
         )}
+
+        {/* CONSUMABLES TAB (مصرفی واته / مصرف کارخانه) */}
+        {activeCategory === 'consumable' && (
+          <div className="space-y-4">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between shadow-xs">
+              <div>
+                <h3 className="font-black text-sm text-slate-900">مصرفی واته (تولید دستگاه در کارخانه)</h3>
+                <p className="text-xs text-slate-500 mt-0.5">ثبت و مدیریت متریال مصرف‌شده از قرقره، کلاف، شاخه یا بار خورده برای تولید دستگاه</p>
+              </div>
+              {!isSeller && (
+                <button
+                  onClick={() => setRecordConsumableModalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>ثبت مصرفی جدید</span>
+                </button>
+              )}
+            </div>
+
+            {(!state.consumables || state.consumables.length === 0) ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 font-bold text-xs">
+                هیچ رکورد مصرفی یا تولیدی در کارخانه ثبت نشده است.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {state.consumables.map((c) => (
+                  <div key={c.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-xs">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <span className="font-black text-xs text-slate-900">{c.purpose}</span>
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                        برند {c.brand}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">وزن مصرفی:</span>
+                        <span className="font-black text-amber-950">{formatKg(c.weightKg)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">منبع برداشت:</span>
+                        <span className="font-bold text-slate-700">{c.sourceCategory} ({c.sourceCode})</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">ضخامت / سایز:</span>
+                        <span className="font-bold text-slate-700">{c.thickness}mm / {c.diameter}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">تاریخ ثبت:</span>
+                        <span className="font-bold text-slate-700">{c.date}</span>
+                      </div>
+                    </div>
+
+                    {c.notes && (
+                      <p className="text-[11px] text-slate-600 bg-amber-50/50 p-2 rounded-lg">
+                        {c.notes}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      <RecordConsumableModal
+        isOpen={recordConsumableModalOpen}
+        onClose={() => setRecordConsumableModalOpen(false)}
+      />
 
       {/* Modals */}
       <DeductLooseModal
@@ -1097,9 +1205,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           setDeductBranchModalOpen(false);
           setSelectedBranchItem(null);
         }}
-        onConfirm={(deductKg, notes) => {
+        onConfirm={(deductKg, notes, deductCount, keepInBundle) => {
           if (selectedBranchItem) {
-            deductFromBranchAndMoveToLoose(selectedBranchItem.id, deductKg, notes);
+            deductFromBranchAndMoveToLoose(
+              selectedBranchItem.id,
+              deductKg,
+              notes,
+              deductCount,
+              keepInBundle
+            );
           }
         }}
       />

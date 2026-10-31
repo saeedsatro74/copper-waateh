@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Printer,
@@ -17,6 +17,9 @@ import {
   Ban,
   AlertCircle,
   TrendingUp,
+  History,
+  Clock,
+  ChevronDown,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 import { Invoice, SelectedItemForAction, PaymentAllocation } from '../types';
@@ -37,6 +40,13 @@ interface InvoiceModalProps {
   invoiceToView?: Invoice | null;
 }
 
+interface CustomerHistoryEntry {
+  name: string;
+  phone?: string;
+  address?: string;
+  lastUsed?: number;
+}
+
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   isOpen,
   onClose,
@@ -52,6 +62,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     selectedItems: globalSelectedItems,
   } = useInventory();
 
+  const isSeller = currentUser?.role === 'seller';
+
   // Determine items to include in invoice
   const items = selectedItemsOverride || globalSelectedItems;
 
@@ -66,6 +78,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       'بار تحویل داده شده کاملاً طبق مشخصات فوق بوده و مرجوعی فقط تا ۴۸ ساعت با هماهنگی انبار امکان‌پذیر است.'
   );
 
+  // Customer History & Autocomplete State
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const customerInputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
   // Cheque list states
   const [chequeList, setChequeList] = useState<{ amount: number; chequeNumber: string; dueDate: string; bankName: string }[]>([]);
   const [newChequeAmt, setNewChequeAmt] = useState<string>('');
@@ -79,7 +96,115 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
   const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
 
+  // Outside click listener for customer autocomplete dropdown
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node) &&
+        customerInputRef.current &&
+        !customerInputRef.current.contains(e.target as Node)
+      ) {
+        setShowCustomerDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Helper to extract unique customer list from invoices and localStorage
+  const getCustomerHistoryList = (): CustomerHistoryEntry[] => {
+    const map = new Map<string, CustomerHistoryEntry>();
+
+    // 1. From localStorage
+    try {
+      const raw = localStorage.getItem('copper_buyer_history');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((item) => {
+            if (typeof item === 'string' && item.trim()) {
+              map.set(item.trim(), { name: item.trim() });
+            } else if (item && typeof item === 'object' && item.name && item.name.trim()) {
+              map.set(item.name.trim(), {
+                name: item.name.trim(),
+                phone: item.phone?.trim() || '',
+                address: item.address?.trim() || '',
+                lastUsed: item.lastUsed || 0,
+              });
+            }
+          });
+        }
+      }
+    } catch (e) {
+      console.error('Error loading buyer history', e);
+    }
+
+    // 2. From state invoices (reverse order to get latest details)
+    [...state.invoices].reverse().forEach((inv) => {
+      const name = inv.customerName?.trim();
+      if (name) {
+        const existing = map.get(name);
+        map.set(name, {
+          name,
+          phone: inv.customerPhone?.trim() || existing?.phone || '',
+          address: inv.customerAddress?.trim() || existing?.address || '',
+          lastUsed: existing?.lastUsed || Date.now(),
+        });
+      }
+    });
+
+    return Array.from(map.values());
+  };
+
+  const saveCustomerToHistory = (name: string, phone?: string, address?: string) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    try {
+      const raw = localStorage.getItem('copper_buyer_history');
+      let list: CustomerHistoryEntry[] = [];
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          list = parsed.map((item) => (typeof item === 'string' ? { name: item } : item));
+        }
+      }
+      // Remove previous duplicate
+      list = list.filter((it) => it.name.trim().toLowerCase() !== cleanName.toLowerCase());
+      // Prepend newest
+      list.unshift({
+        name: cleanName,
+        phone: phone?.trim() || '',
+        address: address?.trim() || '',
+        lastUsed: Date.now(),
+      });
+      // Limit to 50 items
+      list = list.slice(0, 50);
+      localStorage.setItem('copper_buyer_history', JSON.stringify(list));
+    } catch (e) {
+      console.error('Error saving buyer history', e);
+    }
+  };
+
   if (!isOpen) return null;
+
+  const historyList = getCustomerHistoryList();
+  const matchingCustomers = historyList.filter((item) =>
+    customerName.trim()
+      ? item.name.toLowerCase().includes(customerName.trim().toLowerCase())
+      : true
+  );
+
+  const handleSelectCustomer = (item: CustomerHistoryEntry) => {
+    setCustomerName(item.name);
+    if (item.phone && !customerPhone) {
+      setCustomerPhone(item.phone);
+    }
+    if (item.address && !customerAddress) {
+      setCustomerAddress(item.address);
+    }
+    setShowCustomerDropdown(false);
+  };
 
   const getItemKey = (item: SelectedItemForAction) =>
     item.subItemId ? `${item.id}-${item.subItemId}` : item.id;
@@ -133,6 +258,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     e.preventDefault();
     if (items.length === 0) return;
 
+    saveCustomerToHistory(customerName, customerPhone, customerAddress);
+
     const itemPricesMap: Record<string, number> = {};
     items.forEach((it) => {
       itemPricesMap[getItemKey(it)] = getItemUnitPrice(it);
@@ -159,6 +286,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       alert('لطفاً نام خریدار یا شرکت را وارد نمایید.');
       return;
     }
+
+    saveCustomerToHistory(customerName, customerPhone, customerAddress);
 
     const itemPricesMap: Record<string, number> = {};
     items.forEach((it) => {
@@ -239,18 +368,83 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-                <div>
-                  <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1">
-                    نام خریدار / شرکت:
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="مثلاً: شرکت تهویه البرز / آقای رضایی"
-                    className="w-full p-2 sm:p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
-                  />
+                <div className="relative">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] sm:text-xs font-bold text-slate-700">
+                      نام خریدار / شرکت:
+                    </label>
+                    {historyList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCustomerDropdown((prev) => !prev)}
+                        className="text-[10px] text-amber-700 hover:text-amber-900 font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <History className="w-3 h-3 text-amber-600" />
+                        <span>تاریخچه ({formatPersianNumber(historyList.length)})</span>
+                      </button>
+                    )}
+                  </div>
+                  
+                  <div className="relative">
+                    <input
+                      ref={customerInputRef}
+                      type="text"
+                      required
+                      value={customerName}
+                      onFocus={() => setShowCustomerDropdown(true)}
+                      onClick={() => setShowCustomerDropdown(true)}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        setShowCustomerDropdown(true);
+                      }}
+                      placeholder="مثلاً: شرکت تهویه البرز / آقای رضایی"
+                      autoComplete="off"
+                      className="w-full p-2 sm:p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
+                    />
+
+                    {showCustomerDropdown && matchingCustomers.length > 0 && (
+                      <div
+                        ref={dropdownRef}
+                        className="absolute z-50 top-full mt-1 right-0 w-full bg-white rounded-xl shadow-xl border border-amber-200 overflow-hidden text-right max-h-56 overflow-y-auto animate-in fade-in slide-in-from-top-1 duration-150"
+                      >
+                        <div className="bg-amber-50/80 px-3 py-1.5 border-b border-amber-100 text-[10px] font-bold text-amber-900 flex items-center justify-between">
+                          <span className="flex items-center gap-1">
+                            <History className="w-3 h-3 text-amber-700" />
+                            <span>خریداران قبلی (انتخاب سریع)</span>
+                          </span>
+                          <span className="text-amber-600 text-[9px]">
+                            {formatPersianNumber(matchingCustomers.length)} مورد
+                          </span>
+                        </div>
+                        <div className="divide-y divide-slate-100">
+                          {matchingCustomers.map((cust, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => handleSelectCustomer(cust)}
+                              className="w-full text-right p-2.5 hover:bg-amber-50/60 transition-colors flex items-center justify-between gap-2 cursor-pointer group"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-xs text-slate-900 group-hover:text-amber-900 truncate">
+                                  {cust.name}
+                                </div>
+                                {cust.address && (
+                                  <div className="text-[10px] text-slate-400 truncate mt-0.5 max-w-[200px]">
+                                    {cust.address}
+                                  </div>
+                                )}
+                              </div>
+                              {cust.phone && (
+                                <span className="text-[10px] text-amber-800 bg-amber-100/70 group-hover:bg-amber-200/80 px-2 py-0.5 rounded-md font-mono shrink-0">
+                                  {cust.phone}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -328,39 +522,41 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 </div>
               </div>
 
-              {/* Profit and Partner Distribution Live Preview */}
-              <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 p-3 sm:p-3.5 rounded-xl sm:rounded-2xl border border-emerald-200/80 shadow-xs space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-emerald-950">
-                  <span className="flex items-center gap-1.5">
-                    <TrendingUp className="w-4 h-4 text-emerald-600" />
-                    <span>محاسبه و تقسیم خودکار سود مس در پنل‌ها:</span>
-                  </span>
-                  <span className="text-[10px] text-emerald-700 font-semibold">
-                    (قیمت فروش منهای قیمت خرید مس)
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
-                    <span className="text-[10px] text-slate-500 block">بهای کل خرید مس:</span>
-                    <span className="font-bold text-slate-800 dir-ltr block truncate">{formatToman(totalBuyCost)}</span>
-                  </div>
-                  <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
-                    <span className="text-[10px] text-slate-500 block">سود کل این فاکتور:</span>
-                    <span className={`font-black dir-ltr block truncate ${estimatedInvoiceProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                      {formatToman(estimatedInvoiceProfit)}
+              {/* Profit and Partner Distribution Live Preview (Hidden for Seller) */}
+              {!isSeller && (
+                <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 p-3 sm:p-3.5 rounded-xl sm:rounded-2xl border border-emerald-200/80 shadow-xs space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-emerald-950">
+                    <span className="flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 text-emerald-600" />
+                      <span>محاسبه و تقسیم خودکار سود مس در پنل‌ها:</span>
+                    </span>
+                    <span className="text-[10px] text-emerald-700 font-semibold">
+                      (قیمت فروش منهای قیمت خرید مس)
                     </span>
                   </div>
-                  <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
-                    <span className="text-[10px] text-slate-500 block">سود {p1Name} ({formatPersianNumber(p1Share)}٪):</span>
-                    <span className="font-black text-emerald-800 dir-ltr block truncate">{formatToman(p1ProfitEst)}</span>
-                  </div>
-                  <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
-                    <span className="text-[10px] text-slate-500 block">سود {p2Name} ({formatPersianNumber(p2Share)}٪):</span>
-                    <span className="font-black text-emerald-800 dir-ltr block truncate">{formatToman(p2ProfitEst)}</span>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
+                      <span className="text-[10px] text-slate-500 block">بهای کل خرید مس:</span>
+                      <span className="font-bold text-slate-800 dir-ltr block truncate">{formatToman(totalBuyCost)}</span>
+                    </div>
+                    <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
+                      <span className="text-[10px] text-slate-500 block">سود کل این فاکتور:</span>
+                      <span className={`font-black dir-ltr block truncate ${estimatedInvoiceProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {formatToman(estimatedInvoiceProfit)}
+                      </span>
+                    </div>
+                    <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
+                      <span className="text-[10px] text-slate-500 block">سود {p1Name} ({formatPersianNumber(p1Share)}٪):</span>
+                      <span className="font-black text-emerald-800 dir-ltr block truncate">{formatToman(p1ProfitEst)}</span>
+                    </div>
+                    <div className="bg-white/90 p-2 rounded-xl border border-emerald-100 shadow-2xs">
+                      <span className="text-[10px] text-slate-500 block">سود {p2Name} ({formatPersianNumber(p2Share)}٪):</span>
+                      <span className="font-black text-emerald-800 dir-ltr block truncate">{formatToman(p2ProfitEst)}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               {/* Items Selected & Individual Unit Price Table */}
               <div className="border border-slate-200 rounded-xl sm:rounded-2xl overflow-hidden shadow-xs">
@@ -382,10 +578,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                         <th className="p-2 sm:p-3">شرح کالا و برند</th>
                         <th className="p-2 sm:p-3 text-center">مالک بار</th>
                         <th className="p-2 sm:p-3 text-center">وزن (kg)</th>
-                        <th className="p-2 sm:p-3 text-center">فی خرید</th>
+                        {!isSeller && <th className="p-2 sm:p-3 text-center">فی خرید</th>}
                         <th className="p-2 sm:p-3 text-center w-32 sm:w-36">فی فروش (تومان)</th>
                         <th className="p-2 sm:p-3 text-left">مبلغ فروش</th>
-                        <th className="p-2 sm:p-3 text-left">سود قلم</th>
+                        {!isSeller && <th className="p-2 sm:p-3 text-left">سود قلم</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -429,9 +625,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                             <td className="p-2 sm:p-3 text-center font-bold text-amber-800 whitespace-nowrap">
                               {formatKg(it.weightKg)}
                             </td>
-                            <td className="p-2 sm:p-3 text-center text-slate-500 font-medium whitespace-nowrap text-[10px]">
-                              {formatToman(itemBuyPrice)}
-                            </td>
+                            {!isSeller && (
+                              <td className="p-2 sm:p-3 text-center text-slate-500 font-medium whitespace-nowrap text-[10px]">
+                                {formatToman(itemBuyPrice)}
+                              </td>
+                            )}
                             <td className="p-2 sm:p-3 text-center">
                               <input
                                 type="number"
@@ -447,9 +645,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                             <td className="p-2 sm:p-3 text-left font-bold text-slate-900 whitespace-nowrap">
                               {formatToman(itemTotal)}
                             </td>
-                            <td className={`p-2 sm:p-3 text-left font-black whitespace-nowrap ${itemProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-                              {formatToman(itemProfit)}
-                            </td>
+                            {!isSeller && (
+                              <td className={`p-2 sm:p-3 text-left font-black whitespace-nowrap ${itemProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                {formatToman(itemProfit)}
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -646,7 +846,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
 
               <div className="no-print pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200">
                 <div className="flex items-center space-x-2 space-x-reverse">
-                  {activeInvoice.status !== 'cancelled' && activeInvoice.status !== 'official' && (
+                  {activeInvoice.status !== 'cancelled' && activeInvoice.status !== 'official' && !isSeller && (
                     <>
                       <button
                         onClick={() => {

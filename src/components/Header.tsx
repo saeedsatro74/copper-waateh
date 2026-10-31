@@ -22,9 +22,12 @@ import {
   Loader2,
   Clock,
   Calendar,
+  Crown,
+  BadgePercent,
+  Sparkles,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
-import { User } from '../types';
+import { User, UserRole } from '../types';
 
 interface HeaderProps {
   activeTab: 'inventory' | 'partners' | 'transactions' | 'statements' | 'invoices' | 'consignments' | 'settings';
@@ -60,11 +63,11 @@ export const Header: React.FC<HeaderProps> = ({
     syncNowWithCloud,
   } = useInventory();
 
-  const isManager = currentUser?.role === 'manager';
+  const isManager = currentUser?.role === 'manager' || currentUser?.role === 'admin';
+  const isWarehouse = currentUser?.role === 'warehouse';
+  const isSeller = currentUser?.role === 'seller';
 
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
-
-  const totalSelectedWeight = selectedItems.reduce((acc, item) => acc + item.weightKg, 0);
 
   const [timeStr, setTimeStr] = useState('');
   const [dateStr, setDateStr] = useState('');
@@ -73,15 +76,13 @@ export const Header: React.FC<HeaderProps> = ({
     const updateDateTime = () => {
       const now = new Date();
       
-      // Format time (e.g., 14:23:45)
       const formattedTime = new Intl.DateTimeFormat('fa-IR', {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
-        hour12: false
+        hour12: false,
       }).format(now);
 
-      // Format date (e.g., سه‌شنبه، ۳۱ شهریور ۱۴۰۵)
       const formattedDate = new Intl.DateTimeFormat('fa-IR', {
         weekday: 'long',
         day: 'numeric',
@@ -96,6 +97,46 @@ export const Header: React.FC<HeaderProps> = ({
     const interval = setInterval(updateDateTime, 1000);
     return () => clearInterval(interval);
   }, []);
+
+  const getRoleInfo = (role?: UserRole) => {
+    if (role === 'manager' || role === 'admin') {
+      return {
+        name: 'مدیر کل سیستم',
+        short: 'مدیر کل',
+        icon: Crown,
+        bgColor: 'bg-amber-100 text-amber-800 border-amber-200',
+        badgeBg: 'bg-amber-500 text-white',
+      };
+    }
+    if (role === 'warehouse') {
+      return {
+        name: 'مسئول انبار (انباردار)',
+        short: 'انباردار',
+        icon: PackageCheck,
+        bgColor: 'bg-blue-100 text-blue-800 border-blue-200',
+        badgeBg: 'bg-blue-600 text-white',
+      };
+    }
+    if (role === 'seller') {
+      return {
+        name: 'کارشناس فروش (فروشنده)',
+        short: 'فروشنده',
+        icon: BadgePercent,
+        bgColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        badgeBg: 'bg-emerald-600 text-white',
+      };
+    }
+    return {
+      name: 'کاربر سیستم',
+      short: 'کاربر',
+      icon: UserIcon,
+      bgColor: 'bg-slate-100 text-slate-800 border-slate-200',
+      badgeBg: 'bg-slate-700 text-white',
+    };
+  };
+
+  const currentRoleInfo = getRoleInfo(currentUser?.role);
+  const CurrentRoleIcon = currentRoleInfo.icon;
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs">
@@ -112,7 +153,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {state.warehouseProfile.name}
               </h1>
               <p className="text-[10px] sm:text-xs font-medium text-amber-700 hidden sm:block truncate">
-                انبار توزیع تخصصی لوله و کلاف مس
+                سامانه مدیریت انبار و حسابداری لوله و کلاف مس
               </p>
             </div>
           </div>
@@ -194,19 +235,21 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* Right Actions: Prominent Stock Entry, Calculator, Invoice Action, User Profile */}
+          {/* Right Actions: Stock Entry (for manager & warehouse), Calculator, Proforma action, User Profile */}
           <div className="flex items-center space-x-1.5 sm:space-x-2.5 space-x-reverse shrink-0">
-            {/* Prominent Stock Entry Button */}
-            <button
-              onClick={onOpenStockEntryModal}
-              title="ثبت ورود جدید مس و کالا به انبار"
-              className="flex items-center space-x-1.5 sm:space-x-2 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs sm:text-sm font-black transition-all shadow-md cursor-pointer shrink-0 border border-amber-500/50"
-            >
-              <PlusCircle className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-amber-100" />
-              <span className="font-black">ثبت ورودی مس</span>
-            </button>
+            {/* Prominent Stock Entry Button (Manager & Warehouse) */}
+            {!isSeller && (
+              <button
+                onClick={onOpenStockEntryModal}
+                title="ثبت ورود جدید مس و کالا به انبار"
+                className="flex items-center space-x-1.5 sm:space-x-2 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs sm:text-sm font-black transition-all shadow-md cursor-pointer shrink-0 border border-amber-500/50"
+              >
+                <PlusCircle className="w-4 h-4 sm:w-4.5 sm:h-4.5 text-amber-100" />
+                <span className="font-black">ثبت ورودی مس</span>
+              </button>
+            )}
 
-            {/* Calculator Button (Single Instance) */}
+            {/* Calculator Button */}
             <button
               onClick={onOpenCalculatorModal}
               title="ماشین حساب تخصصی وزن لوله و کلاف مس"
@@ -216,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">ماشین حساب</span>
             </button>
 
-            {/* Quick Exit / Invoice Button if items are selected */}
+            {/* Quick Exit / Proforma Button if items are selected */}
             {selectedItems.length > 0 && (
               <button
                 onClick={onOpenInvoiceModal}
@@ -234,51 +277,65 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() => setUserDropdownOpen(!userDropdownOpen)}
                   className="flex items-center space-x-1.5 sm:space-x-2 space-x-reverse p-1 sm:px-3 sm:py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 transition-all text-right cursor-pointer"
                 >
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-xs border border-amber-200 shrink-0">
-                    {currentUser.fullName.charAt(0)}
+                  <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center font-bold text-xs border shrink-0 ${currentRoleInfo.bgColor}`}>
+                    <CurrentRoleIcon className="w-4 h-4" />
                   </div>
                   <div className="text-right hidden sm:block">
                     <div className="text-xs font-bold text-slate-900 leading-tight">
                       {currentUser.fullName}
                     </div>
-                    <div className="text-[10px] text-amber-700 font-medium">
-                      {currentUser.role === 'manager' ? 'مدیر سیستم' : 'ادمین انبار'}
+                    <div className="text-[10px] font-bold text-slate-500">
+                      {currentRoleInfo.name}
                     </div>
                   </div>
                   <ChevronDown className="w-3 h-3 text-slate-400" />
                 </button>
 
                 {userDropdownOpen && (
-                  <div className="absolute left-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                    <div className="px-4 py-2 border-b border-slate-100">
-                      <p className="text-xs text-slate-500 font-medium">وارد شده به عنوان</p>
-                      <p className="text-xs font-bold text-slate-900">{currentUser.fullName}</p>
-                      <p className="text-[11px] text-slate-500 dir-ltr text-right">@{currentUser.username}</p>
+                  <div className="absolute left-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                    <div className="px-4 py-2 border-b border-slate-100 bg-slate-50/50">
+                      <p className="text-[11px] text-slate-400 font-medium">حساب کاربری فعال</p>
+                      <p className="text-xs font-black text-slate-900 mt-0.5">{currentUser.fullName}</p>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-[11px] text-slate-500 dir-ltr text-right font-mono">@{currentUser.username}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${currentRoleInfo.bgColor}`}>
+                          {currentRoleInfo.short}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="py-1">
-                      <div className="px-4 py-1.5 text-[11px] font-bold text-slate-400">
-                        تعویض سریع کاربر
+                      <div className="px-4 py-1.5 text-[11px] font-bold text-slate-400 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 text-amber-500" />
+                        <span>تعویض سریع نقش / کاربر</span>
                       </div>
-                      {state.users.map((u) => (
-                        <button
-                          key={u.id}
-                          onClick={() => {
-                            setCurrentUser(u);
-                            setUserDropdownOpen(false);
-                          }}
-                          className={`w-full text-right px-4 py-2 text-xs flex items-center justify-between hover:bg-amber-50/50 transition-colors ${
-                            u.id === currentUser.id
-                              ? 'text-amber-700 font-bold bg-amber-50/70'
-                              : 'text-slate-700'
-                          }`}
-                        >
-                          <span>{u.fullName}</span>
-                          <span className="text-[10px] text-slate-400">
-                            {u.role === 'manager' ? 'مدیر' : 'ادمین'}
-                          </span>
-                        </button>
-                      ))}
+                      {state.users.map((u) => {
+                        const uRoleInfo = getRoleInfo(u.role);
+                        const URoleIcon = uRoleInfo.icon;
+                        const isCurrent = u.id === currentUser.id;
+                        return (
+                          <button
+                            key={u.id}
+                            onClick={() => {
+                              setCurrentUser(u);
+                              setUserDropdownOpen(false);
+                            }}
+                            className={`w-full text-right px-4 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                              isCurrent
+                                ? 'text-amber-800 font-bold bg-amber-50/80 border-r-4 border-amber-600'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <URoleIcon className="w-3.5 h-3.5 text-slate-400" />
+                              <span>{u.fullName}</span>
+                            </div>
+                            <span className="text-[10px] text-slate-500 font-medium">
+                              {uRoleInfo.short}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div className="border-t border-slate-100 pt-1 mt-1 space-y-0.5">
@@ -320,10 +377,11 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Main Navigation Tabs */}
+      {/* Main Navigation Tabs - STRICTLY FILTERED BY ROLE */}
       <div className="bg-slate-50/80 border-t border-slate-200">
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
           <nav className="flex items-center space-x-2 sm:space-x-6 space-x-reverse overflow-x-auto py-1.5 sm:py-2 scrollbar-none">
+            {/* 1. موجودی انبار (All roles: مدیر کل، انباردار، فروشنده) */}
             <button
               onClick={() => setActiveTab('inventory')}
               className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
@@ -336,19 +394,8 @@ export const Header: React.FC<HeaderProps> = ({
               <span>موجودی انبار</span>
             </button>
 
-            <button
-              onClick={() => setActiveTab('partners')}
-              className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
-                activeTab === 'partners'
-                  ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600" />
-              <span>پنل کاربران</span>
-            </button>
-
-            {isManager && (
+            {/* 2. تراکنش‌ها (Manager & Warehouse only) */}
+            {(isManager || isWarehouse) && (
               <button
                 onClick={() => setActiveTab('transactions')}
                 className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
@@ -358,22 +405,26 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <History className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span>تراکنش‌ها و سوابق</span>
+                <span>تراکنش‌ها</span>
               </button>
             )}
 
-            <button
-              onClick={() => setActiveTab('statements')}
-              className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
-                activeTab === 'statements'
-                  ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>صورت حساب</span>
-            </button>
+            {/* 3. صورت حساب (Manager & Warehouse only) */}
+            {(isManager || isWarehouse) && (
+              <button
+                onClick={() => setActiveTab('statements')}
+                className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                  activeTab === 'statements'
+                    ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>صورت حساب</span>
+              </button>
+            )}
 
+            {/* 4. پیش‌فاکتور (All roles: مدیر کل، انباردار، فروشنده) */}
             <button
               onClick={() => setActiveTab('invoices')}
               className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
@@ -383,9 +434,40 @@ export const Header: React.FC<HeaderProps> = ({
               }`}
             >
               <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>پیش فاکتور</span>
+              <span>پیش‌فاکتور</span>
             </button>
 
+            {/* 5. پنل شرکا (Manager only) */}
+            {isManager && (
+              <button
+                onClick={() => setActiveTab('partners')}
+                className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                  activeTab === 'partners'
+                    ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600" />
+                <span>پنل شرکا</span>
+              </button>
+            )}
+
+            {/* 6. امانی‌ها (Manager only) */}
+            {isManager && (
+              <button
+                onClick={() => setActiveTab('consignments')}
+                className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                  activeTab === 'consignments'
+                    ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Handshake className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600" />
+                <span>امانی‌ها</span>
+              </button>
+            )}
+
+            {/* 7. تنظیمات (Manager only) */}
             {isManager && (
               <button
                 onClick={() => setActiveTab('settings')}

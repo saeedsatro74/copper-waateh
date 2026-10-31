@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { InventoryProvider, useInventory } from './context/InventoryContext';
 import { Header } from './components/Header';
 import { InventoryView } from './components/InventoryView';
@@ -20,6 +20,24 @@ function MainAppContent() {
   const { currentUser, isOperationLoading, isCloudSyncing, lastActionDescription } = useInventory();
   const [activeTab, setActiveTab] = useState<'inventory' | 'partners' | 'transactions' | 'statements' | 'invoices' | 'consignments' | 'settings'>('inventory');
 
+  // Role access validation & automatic redirection
+  const isManager = currentUser?.role === 'manager' || currentUser?.role === 'admin';
+  const isWarehouse = currentUser?.role === 'warehouse';
+  const isSeller = currentUser?.role === 'seller';
+
+  useEffect(() => {
+    if (!currentUser) return;
+    
+    // Seller only has access to inventory & invoices
+    if (isSeller && activeTab !== 'inventory' && activeTab !== 'invoices') {
+      setActiveTab('inventory');
+    }
+    // Warehouse has access to inventory, transactions, statements, invoices
+    if (isWarehouse && (activeTab === 'partners' || activeTab === 'consignments' || activeTab === 'settings')) {
+      setActiveTab('inventory');
+    }
+  }, [currentUser?.role, activeTab, isSeller, isWarehouse]);
+
   // Modals state
   const [isStockEntryModalOpen, setIsStockEntryModalOpen] = useState(false);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
@@ -36,6 +54,7 @@ function MainAppContent() {
   } | null>(null);
 
   const handleOpenStockEntryModal = (initialData?: any) => {
+    if (isSeller) return;
     setStockEntryInitialData(initialData || null);
     setIsStockEntryModalOpen(true);
   };
@@ -97,13 +116,15 @@ function MainAppContent() {
           />
         )}
 
-        {activeTab === 'partners' && (
+        {activeTab === 'partners' && isManager && (
           <PartnerPanelsView onViewInvoice={handleOpenInvoiceToView} />
         )}
 
-        {activeTab === 'transactions' && <TransactionsView />}
+        {activeTab === 'transactions' && (isManager || isWarehouse) && (
+          <TransactionsView />
+        )}
 
-        {activeTab === 'statements' && (
+        {activeTab === 'statements' && (isManager || isWarehouse) && (
           <CustomerStatementsView onViewInvoice={handleOpenInvoiceToView} />
         )}
 
@@ -114,11 +135,11 @@ function MainAppContent() {
           />
         )}
 
-        {activeTab === 'consignments' && (
+        {activeTab === 'consignments' && isManager && (
           <ConsignmentsView onViewInvoice={handleOpenInvoiceToView} />
         )}
 
-        {activeTab === 'settings' && <SettingsView />}
+        {activeTab === 'settings' && isManager && <SettingsView />}
       </main>
 
       {/* Modals */}
@@ -131,7 +152,7 @@ function MainAppContent() {
       <CalculatorModal
         isOpen={isCalculatorModalOpen}
         onClose={() => setIsCalculatorModalOpen(false)}
-        onOpenStockEntryWithData={(data) => handleOpenStockEntryModal(data)}
+        onOpenStockEntryWithData={!isSeller ? (data) => handleOpenStockEntryModal(data) : undefined}
       />
 
       <InvoiceModal

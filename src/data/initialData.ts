@@ -11,6 +11,24 @@ export const initialUsers: User[] = [
     role: 'manager',
     createdAt: getPersianDateString(),
   },
+  {
+    id: 'usr-warehouse',
+    fullName: 'مسئول انبار (انباردار)',
+    username: 'anbardar',
+    password: '123',
+    mobile: '09121111111',
+    role: 'warehouse',
+    createdAt: getPersianDateString(),
+  },
+  {
+    id: 'usr-seller',
+    fullName: 'کارشناس فروش (فروشنده)',
+    username: 'seller',
+    password: '123',
+    mobile: '09122222222',
+    role: 'seller',
+    createdAt: getPersianDateString(),
+  },
 ];
 
 export const initialInventoryData: InventoryState = {
@@ -52,6 +70,7 @@ export const initialInventoryData: InventoryState = {
     },
   },
   balanceAdjustments: [],
+  cheques: [],
   pallets: [],
   reels: [],
   coils: [],

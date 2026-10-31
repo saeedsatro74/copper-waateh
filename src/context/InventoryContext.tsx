@@ -63,7 +63,13 @@ interface InventoryContextType {
   deductFromLooseItem: (looseItemId: string, deductKg: number, notes?: string) => void;
   deductFromReelAndMoveToLoose: (reelId: string, deductKg: number, notes?: string) => void;
   deductFromCoilAndMoveToLoose: (coilId: string, deductKg: number, notes?: string) => void;
-  deductFromBranchAndMoveToLoose: (branchId: string, deductKg: number, notes?: string) => void;
+  deductFromBranchAndMoveToLoose: (
+    branchId: string,
+    deductKg: number,
+    notes?: string,
+    deductCount?: number,
+    keepInBundle?: boolean
+  ) => void;
   
   addStockEntry: (
     type: Category,
@@ -86,6 +92,7 @@ interface InventoryContextType {
   
   clearCheque: (chequeId: string) => void;
   updateChequeStatus: (chequeId: string, status: 'pending' | 'cleared' | 'bounced' | 'returned') => void;
+  deleteCheque: (chequeId: string) => void;
   
   cancelInvoiceAndReturnToStock: (invoiceId: string, reason?: string) => void;
   confirmOfficialExitInvoice: (
@@ -132,6 +139,16 @@ interface InventoryContextType {
   deleteTransaction: (transactionId: string) => void;
   deleteConsignment: (consignmentId: string, returnToStock?: boolean) => void;
   clearAllData: () => void;
+  recordConsumableConsumption: (itemData: {
+    brand: Brand;
+    thickness: Thickness;
+    diameter: Diameter;
+    weightKg: number;
+    purpose: string;
+    sourceCategory: string;
+    sourceCode: string;
+    notes?: string;
+  }) => void;
   
   // Selected items helper for header exit/entry action
   selectedItems: SelectedItemForAction[];
@@ -164,9 +181,19 @@ const getInitialState = (): InventoryState => {
             if (pInfo.sharedAccount?.initialCopperKg === 400) pInfo.sharedAccount.initialCopperKg = 0;
           }
 
+          // Ensure all 3 default roles exist in users list
+          const existingUsers: User[] = Array.isArray(parsed.users) ? parsed.users : [];
+          const mergedUsers = [...existingUsers];
+          initialUsers.forEach((defUser) => {
+            if (!mergedUsers.some((u) => u.username.toLowerCase() === defUser.username.toLowerCase())) {
+              mergedUsers.push(defUser);
+            }
+          });
+
           return {
             ...initialInventoryData,
             ...parsed,
+            users: mergedUsers,
           };
         }
       }
@@ -880,44 +907,64 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     showToast(`برداشت ${deductKg} کیلوگرم از کلاف با موفقیت انجام شد و باقیمانده به خورده‌فروشی رفت.`, 'success');
   };
 
-  const deductFromBranchAndMoveToLoose = (branchId: string, deductKg: number, notes?: string) => {
+  const deductFromBranchAndMoveToLoose = (
+    branchId: string,
+    deductKg: number,
+    notes?: string,
+    deductCount?: number,
+    keepInBundle: boolean = true
+  ) => {
     const branch = state.branches.find((b) => b.id === branchId);
     if (!branch || deductKg <= 0) return;
 
     const totalWeight = branch.totalWeightKg;
-    const remainingWeight = Math.max(0, totalWeight - deductKg);
+    const remainingWeight = Math.max(0, Math.round((totalWeight - deductKg) * 100) / 100);
+    const countToDeduct = deductCount !== undefined ? deductCount : 1;
+    const remainingCount = Math.max(0, branch.count - countToDeduct);
 
-    // Remove branch from branches
-    const updatedBranches = state.branches.filter((b) => b.id !== branchId);
-
+    let updatedBranches = [...state.branches];
     let updatedLoose = [...state.loose];
-    if (remainingWeight > 0) {
-      const newLooseItem: LooseItem = {
-        id: `los-unp-${Date.now()}`,
-        code: `LSE-${branch.code}`,
-        brand: branch.brand,
-        thickness: branch.thickness,
-        diameter: branch.diameter,
-        weightKg: Math.round(remainingWeight * 100) / 100,
-        description: `بندیل باز شده ${branch.code} (کاهش ${deductKg} کیلوگرم) - آماده خورده‌فروشی`,
-        originType: 'opened_branch',
-        entryDate: getPersianDateString(),
-        notes: notes || `برداشت ${deductKg} کیلوگرم و انتقال باقیمانده به خورده‌فروشی`,
-      };
-      updatedLoose.unshift(newLooseItem);
+
+    if (keepInBundle && remainingCount > 0 && remainingWeight > 0) {
+      updatedBranches = updatedBranches.map((b) =>
+        b.id === branchId
+          ? {
+              ...b,
+              count: remainingCount,
+              totalWeightKg: remainingWeight,
+            }
+          : b
+      );
+    } else {
+      updatedBranches = updatedBranches.filter((b) => b.id !== branchId);
+      if (remainingWeight > 0) {
+        const newLooseItem: LooseItem = {
+          id: `los-unp-${Date.now()}`,
+          code: `LSE-${branch.code}`,
+          brand: branch.brand,
+          thickness: branch.thickness,
+          diameter: branch.diameter,
+          weightKg: remainingWeight,
+          description: `بندیل باز شده ${branch.code} (کسر ${deductKg} کیلوگرم${deductCount ? ` / ${deductCount} شاخه` : ''}) - آماده خورده‌فروشی`,
+          originType: 'opened_branch',
+          entryDate: getPersianDateString(),
+          notes: notes || `برداشت ${deductKg} کیلوگرم و انتقال باقیمانده به خورده‌فروشی`,
+        };
+        updatedLoose.unshift(newLooseItem);
+      }
     }
 
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `برداشت ${deductKg} کیلوگرم از بندیل ${branch.code} و انتقال باقیمانده به خورده‌فروشی`,
+      title: `برداشت ${deductCount ? `${deductCount} شاخه (${deductKg} کیلوگرم)` : `${deductKg} کیلوگرم`} از بندیل ${branch.code}`,
       category: 'branch',
-      itemsCount: 1,
+      itemsCount: countToDeduct,
       totalWeightKg: deductKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `از بندیل ${branch.code} مقدار ${deductKg} کیلوگرم برداشت شد و باقیمانده به وزن ${remainingWeight} کیلوگرم به بخش خورده‌فروشی انتقال یافت.`,
+      details: `از بندیل ${branch.code} مقدار ${deductCount ? `${deductCount} عدد شاخه با وزن ` : ''}${deductKg} کیلوگرم برداشت شد. ${keepInBundle && remainingCount > 0 ? `باقیمانده شامل ${remainingCount} شاخه (${remainingWeight} کیلوگرم) در همین بندیل حفظ گردید.` : `باقیمانده به وزن ${remainingWeight} کیلوگرم به بخش خورده‌فروشی انتقال یافت.`} ${notes ? `(توضیحات: ${notes})` : ''}`,
     };
 
     updatePresentState({
@@ -927,7 +974,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       transactions: [newTx, ...state.transactions],
     });
 
-    showToast(`برداشت ${deductKg} کیلوگرم از بندیل با موفقیت انجام شد و باقیمانده به خورده‌فروشی رفت.`, 'success');
+    showToast(
+      keepInBundle && remainingCount > 0
+        ? `برداشت ${deductCount ? `${deductCount} شاخه (${deductKg} کیلوگرم)` : `${deductKg} کیلوگرم`} ثبت شد و بندیل با ${remainingCount} شاخه به‌روزرسانی گردید.`
+        : `برداشت ${deductKg} کیلوگرم ثبت شد و باقیمانده به خورده‌فروشی منتقل گردید.`,
+      'success'
+    );
   };
 
   // Add Stock Entry (ورود جدید به انبار)
@@ -2467,6 +2519,73 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     updateChequeStatus(chequeId, 'cleared');
   };
 
+  const deleteCheque = (chequeId: string) => {
+    const targetCheque = (state.cheques || []).find((ch) => ch.id === chequeId);
+    if (!targetCheque) return;
+
+    let updatedPartnerInfo = state.warehouseProfile.partnerInfo
+      ? { ...state.warehouseProfile.partnerInfo }
+      : undefined;
+
+    let newAdjustments = [...(state.balanceAdjustments || [])];
+
+    // If cheque was previously cleared, deduct the cash from the partner's account
+    if (targetCheque.status === 'cleared' && updatedPartnerInfo) {
+      const accField =
+        targetCheque.partnerAccount === 'partner1'
+          ? 'partner1Account'
+          : targetCheque.partnerAccount === 'partner2'
+          ? 'partner2Account'
+          : 'sharedAccount';
+
+      const currentAcc = { ...(updatedPartnerInfo[accField] || { initialCash: 0, initialCopperKg: 0 }) };
+      const prevCash = currentAcc.initialCash || 0;
+      currentAcc.initialCash = Math.max(0, prevCash - targetCheque.amount);
+      updatedPartnerInfo[accField] = currentAcc;
+
+      newAdjustments.unshift({
+        id: `adj-del-chq-${Date.now()}`,
+        targetAccount: targetCheque.partnerAccount,
+        accountName:
+          targetCheque.partnerAccount === 'partner1'
+            ? updatedPartnerInfo.partner1Name
+            : targetCheque.partnerAccount === 'partner2'
+            ? updatedPartnerInfo.partner2Name
+            : 'حساب مشترک',
+        assetType: 'cash',
+        operation: 'withdraw',
+        amount: targetCheque.amount,
+        previousAmount: prevCash,
+        newAmount: currentAcc.initialCash,
+        notes: `حذف چک وصول‌شده شماره ${targetCheque.chequeNumber} و کسر مجدد از موجودی نقدی`,
+        date: getPersianDateString(),
+        time: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
+        registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      });
+    }
+
+    const updatedCheques = (state.cheques || []).filter((ch) => ch.id !== chequeId);
+
+    const newState = {
+      ...state,
+      warehouseProfile: updatedPartnerInfo
+        ? { ...state.warehouseProfile, partnerInfo: updatedPartnerInfo }
+        : state.warehouseProfile,
+      balanceAdjustments: newAdjustments,
+      cheques: updatedCheques,
+    };
+
+    updatePresentState(newState);
+    showToast(`چک شماره ${targetCheque.chequeNumber} با موفقیت حذف گردید.`, 'info');
+
+    const config = getSupabaseConfig();
+    if (config.isConfigured) {
+      saveRemoteInventory(newState).catch((err) => {
+        console.warn('Error syncing deleted cheque to Supabase:', err);
+      });
+    }
+  };
+
   const updateWarehouseProfile = (profile: WarehouseProfile) => {
     updatePresentState({
       ...state,
@@ -2798,6 +2917,54 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     showToast(`رکورد امانی (${csg.code}) با موفقیت حذف گردید.`, 'info');
   };
 
+  const recordConsumableConsumption = (itemData: {
+    brand: Brand;
+    thickness: Thickness;
+    diameter: Diameter;
+    weightKg: number;
+    purpose: string;
+    sourceCategory: string;
+    sourceCode: string;
+    notes?: string;
+  }) => {
+    const newConsumable: ConsumableItem = {
+      id: `cons-${Date.now()}`,
+      code: `CONS-${Math.floor(1000 + Math.random() * 9000)}`,
+      brand: itemData.brand,
+      thickness: itemData.thickness,
+      diameter: itemData.diameter,
+      weightKg: itemData.weightKg,
+      purpose: itemData.purpose || 'تولید دستگاه در کارخانه',
+      sourceCategory: itemData.sourceCategory,
+      sourceCode: itemData.sourceCode,
+      date: getPersianDateString(),
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      notes: itemData.notes,
+    };
+
+    const newTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'exit',
+      title: `مصرف کارخانه (تولید دستگاه): ${itemData.purpose} (${itemData.weightKg} کیلوگرم)`,
+      category: 'loose',
+      itemsCount: 1,
+      totalWeightKg: itemData.weightKg,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `مصرف مس از ${itemData.sourceCategory} (${itemData.sourceCode}) به وزن ${itemData.weightKg} کیلوگرم جهت ${itemData.purpose}`,
+    };
+
+    const nextState = {
+      ...state,
+      consumables: [newConsumable, ...(state.consumables || [])],
+      transactions: [newTx, ...state.transactions],
+    };
+
+    updatePresentState(nextState);
+    showToast(`مصرف کارخانه (${itemData.weightKg} کیلوگرم) با موفقیت ثبت شد.`, 'success');
+  };
+
   const clearAllData = () => {
     const clearedState: InventoryState = {
       ...state,
@@ -2807,9 +2974,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       branches: [],
       loose: [],
       consignments: [],
+      consumables: [],
       transactions: [],
       invoices: [],
       balanceAdjustments: [],
+      cheques: [],
       warehouseProfile: {
         ...state.warehouseProfile,
         partnerInfo: {
@@ -2829,7 +2998,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     updatePresentState(clearedState);
     setSelectedItems([]);
 
-    showToast('کلیه داده‌های انبار پاکسازی گردید.', 'info');
+    showToast('کلیه داده‌های انبار، فاکتورها، چک‌ها و تراکنش‌ها پاکسازی گردید.', 'info');
 
     // Immediately push cleared state to cloud if Supabase is connected
     const config = getSupabaseConfig();
@@ -2872,6 +3041,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         processStockExitInvoice,
         clearCheque,
         updateChequeStatus,
+        deleteCheque,
         cancelInvoiceAndReturnToStock,
         confirmOfficialExitInvoice,
         transferToConsignment,
@@ -2890,6 +3060,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         deleteTransaction,
         deleteConsignment,
         clearAllData,
+        recordConsumableConsumption,
         selectedItems,
         toggleSelectItem,
         clearSelectedItems,

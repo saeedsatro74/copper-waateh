@@ -23,10 +23,12 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   onViewInvoice,
   onOpenInvoiceModal,
 }) => {
-  const { state, selectedItems, cancelInvoiceAndReturnToStock, confirmOfficialExitInvoice } =
+  const { state, selectedItems, cancelInvoiceAndReturnToStock, confirmOfficialExitInvoice, currentUser } =
     useInventory();
   const [searchQuery, setSearchQuery] = useState('');
   const [invoiceToAllocate, setInvoiceToAllocate] = useState<Invoice | null>(null);
+
+  const isSeller = currentUser?.role === 'seller';
 
   const handleConfirmAllocation = (
     allocation: PaymentAllocation,
@@ -40,7 +42,17 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
   const invoices = state.invoices;
 
-  const sortedInvoices = [...invoices].sort((a, b) => {
+  const filteredInvoices = invoices.filter((inv) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase().trim();
+    const matchNo = (inv.officialInvoiceNumber || inv.invoiceNumber || '').toLowerCase().includes(q);
+    const matchName = (inv.customerName || '').toLowerCase().includes(q);
+    const matchPhone = (inv.customerPhone || '').includes(q);
+    const matchDesc = inv.items.some((it) => it.description.toLowerCase().includes(q));
+    return matchNo || matchName || matchPhone || matchDesc;
+  });
+
+  const sortedInvoices = [...filteredInvoices].sort((a, b) => {
     const matchA = a.id.match(/\d+/);
     const matchB = b.id.match(/\d+/);
     const timeA = matchA ? parseInt(matchA[0], 10) : 0;
@@ -52,7 +64,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     <div className="space-y-3 pb-16 text-right">
       {/* Tiny Action Header */}
       <div className="bg-white p-3 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center font-bold shrink-0">
             <FileText className="w-4 h-4" />
           </div>
@@ -60,7 +72,21 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
             <h2 className="text-xs font-black text-slate-800">
               پیش‌فاکتورها و خروج کالا
             </h2>
+            <span className="text-[10px] text-slate-400">
+              تعداد: {formatPersianNumber(sortedInvoices.length)} مورد
+            </span>
           </div>
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="جستجو در پیش‌فاکتورها، خریدار، شماره..."
+            className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-hidden focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all placeholder:text-slate-400"
+          />
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
       </div>
 
@@ -68,7 +94,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {sortedInvoices.length === 0 ? (
           <div className="py-12 text-center text-slate-400 font-bold text-xs">
-            هیچ پیش‌فاکتوری در سیستم ثبت نشده است.
+            {searchQuery ? 'موردی مطابق با جستجوی شما یافت نشد.' : 'هیچ پیش‌فاکتوری در سیستم ثبت نشده است.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -84,7 +110,9 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                   <th className="py-2.5 px-4 w-28 text-left">وزن کل</th>
                   <th className="py-2.5 px-4 w-32 text-left">مبلغ کل</th>
                   <th className="py-2.5 px-4 w-28">وضعیت</th>
-                  <th className="py-2.5 px-4 w-52 text-center">عملیات</th>
+                  {!isSeller && (
+                    <th className="py-2.5 px-4 w-52 text-center">عملیات</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -93,7 +121,18 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                   const isCancelled = inv.status === 'cancelled';
 
                   return (
-                    <tr key={inv.id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr
+                      key={inv.id}
+                      onClick={() => {
+                        if (isSeller) onViewInvoice(inv);
+                      }}
+                      className={`transition-colors ${
+                        isSeller
+                          ? 'hover:bg-amber-50/50 cursor-pointer'
+                          : 'hover:bg-slate-50/60'
+                      }`}
+                      title={isSeller ? 'کلیک جهت مشاهده و چاپ پیش‌فاکتور' : undefined}
+                    >
                       {/* Index */}
                       <td className="py-2.5 px-4 text-center font-bold text-slate-400">
                         {formatPersianNumber(sortedInvoices.length - idx)}
@@ -101,7 +140,9 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
                       {/* Doc No. */}
                       <td className="py-2.5 px-4 font-black text-slate-900">
-                        {inv.officialInvoiceNumber || inv.invoiceNumber}
+                        <span className={isSeller ? 'text-amber-800 underline decoration-amber-300 underline-offset-4' : ''}>
+                          {inv.officialInvoiceNumber || inv.invoiceNumber}
+                        </span>
                       </td>
 
                       {/* Date & Time */}
@@ -169,42 +210,51 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         </span>
                       </td>
 
-                      {/* Actions */}
-                      <td className="py-2.5 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          {!isOfficial && !isCancelled && (
-                            <>
-                              <button
-                                onClick={() => {
-                                  if (window.confirm(`آیا از برگشت پیش‌فاکتور ${inv.invoiceNumber} به انبار اطمینان دارید؟`)) {
-                                    cancelInvoiceAndReturnToStock(inv.id);
-                                  }
-                                }}
-                                className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-700 border border-transparent hover:border-rose-100 transition-colors cursor-pointer"
-                                title="لغو و برگشت اقلام به انبار"
-                              >
-                                <Undo2 className="w-3.5 h-3.5" />
-                              </button>
+                      {/* Actions (Hidden for Seller) */}
+                      {!isSeller && (
+                        <td className="py-2.5 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            {!isOfficial && !isCancelled && (
+                              <>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (window.confirm(`آیا از برگشت پیش‌فاکتور ${inv.invoiceNumber} به انبار اطمینان دارید؟`)) {
+                                      cancelInvoiceAndReturnToStock(inv.id);
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-700 border border-transparent hover:border-rose-100 transition-colors cursor-pointer"
+                                  title="لغو و برگشت اقلام به انبار"
+                                >
+                                  <Undo2 className="w-3.5 h-3.5" />
+                                </button>
 
-                              <button
-                                onClick={() => setInvoiceToAllocate(inv)}
-                                className="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition-all cursor-pointer"
-                                title="تایید پرداخت و فاکتور رسمی"
-                              >
-                                ثبت رسمی
-                              </button>
-                            </>
-                          )}
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInvoiceToAllocate(inv);
+                                  }}
+                                  className="px-2 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition-all cursor-pointer"
+                                  title="تایید پرداخت و فاکتور رسمی"
+                                >
+                                  ثبت رسمی
+                                </button>
+                              </>
+                            )}
 
-                          <button
-                            onClick={() => onViewInvoice(inv)}
-                            className="p-1.5 rounded-lg hover:bg-amber-50 text-amber-900 border border-transparent hover:border-amber-100 transition-colors cursor-pointer flex items-center gap-1 font-bold text-[10px]"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-amber-700" />
-                            <span>چاپ</span>
-                          </button>
-                        </div>
-                      </td>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onViewInvoice(inv);
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-amber-50 text-amber-900 border border-transparent hover:border-amber-100 transition-colors cursor-pointer flex items-center gap-1 font-bold text-[10px]"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-amber-700" />
+                              <span>چاپ</span>
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -261,37 +311,49 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                     </div>
 
                     {/* Actions bar for Mobile */}
-                    <div className="flex items-center justify-end gap-1.5 pt-1">
-                      {!isOfficial && !isCancelled && (
-                        <>
-                          <button
-                            onClick={() => {
-                              if (window.confirm(`آیا از برگشت پیش‌فاکتور ${inv.invoiceNumber} مطمئنید؟`)) {
-                                cancelInvoiceAndReturnToStock(inv.id);
-                              }
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-black text-[10px]"
-                          >
-                            برگشت به انبار
-                          </button>
+                    {!isSeller ? (
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        {!isOfficial && !isCancelled && (
+                          <>
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`آیا از برگشت پیش‌فاکتور ${inv.invoiceNumber} مطمئنید؟`)) {
+                                  cancelInvoiceAndReturnToStock(inv.id);
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-black text-[10px]"
+                            >
+                              برگشت به انبار
+                            </button>
 
-                          <button
-                            onClick={() => setInvoiceToAllocate(inv)}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-black text-[10px]"
-                          >
-                            ثبت رسمی
-                          </button>
-                        </>
-                      )}
+                            <button
+                              onClick={() => setInvoiceToAllocate(inv)}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-black text-[10px]"
+                            >
+                              ثبت رسمی
+                            </button>
+                          </>
+                        )}
 
-                      <button
-                        onClick={() => onViewInvoice(inv)}
-                        className="px-2.5 py-1.5 rounded-lg border border-amber-200 text-amber-900 bg-amber-50/50 font-bold text-[10px] flex items-center gap-1"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-amber-700" />
-                        <span>مشاهده</span>
-                      </button>
-                    </div>
+                        <button
+                          onClick={() => onViewInvoice(inv)}
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-200 text-amber-900 bg-amber-50/50 font-bold text-[10px] flex items-center gap-1"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-amber-700" />
+                          <span>مشاهده</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-end pt-1">
+                        <button
+                          onClick={() => onViewInvoice(inv)}
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-200 text-amber-900 bg-amber-50/50 font-bold text-[10px] flex items-center gap-1 cursor-pointer hover:bg-amber-100"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-amber-700" />
+                          <span>مشاهده و چاپ پیش‌فاکتور</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

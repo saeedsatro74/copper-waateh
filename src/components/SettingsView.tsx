@@ -18,6 +18,11 @@ import {
   Calendar,
   Scale,
   FileSpreadsheet,
+  Eye,
+  EyeOff,
+  KeyRound,
+  User,
+  Phone,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
@@ -49,13 +54,15 @@ export const SettingsView: React.FC = () => {
   const [managerPasswordConfirm, setManagerPasswordConfirm] = useState('');
   const [resetError, setResetError] = useState<string | null>(null);
 
-  // New Admin Form State
+  // New User Form State
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [mobile, setMobile] = useState('');
-  const [role, setRole] = useState<'admin' | 'manager'>('admin');
+  const [role, setRole] = useState<'manager' | 'warehouse' | 'seller' | 'admin'>('warehouse');
+  const [showUserPassword, setShowUserPassword] = useState(false);
+  const [userFormError, setUserFormError] = useState<string | null>(null);
 
   // Warehouse Profile Form State
   const [profile, setProfile] = useState<WarehouseProfile>(state.warehouseProfile);
@@ -73,15 +80,53 @@ export const SettingsView: React.FC = () => {
     }
   }, [state.warehouseProfile, isProfileDirty]);
 
+  const handleOpenAddUser = () => {
+    setFullName('');
+    setUsername('');
+    setPassword('');
+    setMobile('');
+    setRole('warehouse');
+    setShowUserPassword(false);
+    setUserFormError(null);
+    setShowAddUserModal(true);
+  };
+
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName || !username || !mobile) return;
+    setUserFormError(null);
+
+    const cleanFullName = fullName.trim();
+    const cleanUsername = username.trim().toLowerCase();
+    const cleanMobile = mobile.trim();
+    const cleanPassword = password.trim() || '123456';
+
+    if (!cleanFullName) {
+      setUserFormError('لطفاً نام و نام خانوادگی ادمین را وارد نمایید.');
+      return;
+    }
+    if (!cleanMobile) {
+      setUserFormError('لطفاً شماره موبایل را وارد نمایید.');
+      return;
+    }
+    if (!cleanUsername) {
+      setUserFormError('لطفاً نام کاربری انگلیسی برای لاگین وارد نمایید.');
+      return;
+    }
+
+    // Check duplicate username
+    const isTaken = state.users.some(
+      (u) => u.username.trim().toLowerCase() === cleanUsername
+    );
+    if (isTaken) {
+      setUserFormError(`نام کاربری «${cleanUsername}» قبلاً ثبت شده است. لطفاً نام کاربری دیگری انتخاب کنید.`);
+      return;
+    }
 
     addUser({
-      fullName,
-      username,
-      password: password || '123456',
-      mobile,
+      fullName: cleanFullName,
+      username: cleanUsername,
+      password: cleanPassword,
+      mobile: cleanMobile,
       role,
     });
 
@@ -89,7 +134,8 @@ export const SettingsView: React.FC = () => {
     setUsername('');
     setPassword('');
     setMobile('');
-    setRole('admin');
+    setRole('warehouse');
+    setUserFormError(null);
     setShowAddUserModal(false);
   };
 
@@ -136,10 +182,22 @@ export const SettingsView: React.FC = () => {
           const raw = localStorage.getItem('COPPER_WAREHOUSE_STATE_V1');
           if (raw) {
             const parsed = JSON.parse(raw);
-            if (parsed && parsed.warehouseProfile?.partnerInfo) {
-              parsed.warehouseProfile.partnerInfo.partner1Account = { initialCash: 0, initialCopperKg: 0, lastUpdated: '' };
-              parsed.warehouseProfile.partnerInfo.partner2Account = { initialCash: 0, initialCopperKg: 0, lastUpdated: '' };
-              parsed.warehouseProfile.partnerInfo.sharedAccount = { initialCash: 0, initialCopperKg: 0, lastUpdated: '' };
+            if (parsed) {
+              parsed.pallets = [];
+              parsed.reels = [];
+              parsed.coils = [];
+              parsed.branches = [];
+              parsed.loose = [];
+              parsed.consignments = [];
+              parsed.transactions = [];
+              parsed.invoices = [];
+              parsed.balanceAdjustments = [];
+              parsed.cheques = [];
+              if (parsed.warehouseProfile?.partnerInfo) {
+                parsed.warehouseProfile.partnerInfo.partner1Account = { initialCash: 0, initialCopperKg: 0, lastUpdated: '' };
+                parsed.warehouseProfile.partnerInfo.partner2Account = { initialCash: 0, initialCopperKg: 0, lastUpdated: '' };
+                parsed.warehouseProfile.partnerInfo.sharedAccount = { initialCash: 0, initialCopperKg: 0, lastUpdated: '' };
+              }
               localStorage.setItem('COPPER_WAREHOUSE_STATE_V1', JSON.stringify(parsed));
             }
           }
@@ -152,7 +210,7 @@ export const SettingsView: React.FC = () => {
       setShowResetModal(false);
       setResetConfirmWord('');
       setManagerPasswordConfirm('');
-      setResetSuccessMessage('کلیه موجودی‌ها، فاکتورها، تراکنش‌ها و مانده حساب‌ها با موفقیت ۱۰۰٪ صفر شدند.');
+      setResetSuccessMessage('کلیه موجودی‌ها، فاکتورها، تراکنش‌ها، چک‌ها و مانده حساب‌ها با موفقیت ۱۰۰٪ صفر شدند.');
       setTimeout(() => setResetSuccessMessage(null), 6000);
     } catch (err: any) {
       setIsResetting(false);
@@ -445,8 +503,8 @@ export const SettingsView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setShowAddUserModal(true)}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer transition-all"
+          onClick={handleOpenAddUser}
+          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer transition-all shadow-xs"
         >
           <UserPlus className="w-3.5 h-3.5" />
           <span>افزودن ادمین</span>
@@ -646,32 +704,53 @@ export const SettingsView: React.FC = () => {
 
         {/* Column Right: Admins List, Brand List & Backups */}
         <div className="space-y-3">
-          {/* Admin List table */}
+          {/* Users List table */}
           <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
             <div className="flex items-center gap-1 border-b border-slate-100 pb-2">
               <Shield className="w-4 h-4 text-amber-700" />
               <h3 className="font-black text-xs text-slate-800">
-                لیست ادمین‌ها ({state.users.length} نفر)
+                لیست کاربران سیستم ({state.users.length} نفر)
               </h3>
             </div>
 
-            <div className="space-y-1.5 max-h-[160px] overflow-y-auto">
-              {state.users.map((u) => (
-                <div key={u.id} className="flex items-center justify-between p-1.5 rounded-lg bg-slate-50/70 border border-slate-100 text-xs">
-                  <div>
-                    <span className="font-bold text-slate-900 block leading-tight">{u.fullName}</span>
-                    <span className="text-[10px] text-slate-400">@{u.username} | {u.role === 'manager' ? 'مدیر' : 'ادمین'}</span>
+            <div className="space-y-1.5 max-h-[220px] overflow-y-auto">
+              {state.users.map((u) => {
+                const roleLabel =
+                  u.role === 'manager' || u.role === 'admin'
+                    ? 'مدیر کل'
+                    : u.role === 'warehouse'
+                    ? 'انباردار'
+                    : 'فروشنده';
+                const roleColor =
+                  u.role === 'manager' || u.role === 'admin'
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : u.role === 'warehouse'
+                    ? 'bg-blue-100 text-blue-800 border-blue-200'
+                    : 'bg-emerald-100 text-emerald-800 border-emerald-200';
+
+                return (
+                  <div key={u.id} className="flex items-center justify-between p-2 rounded-xl bg-slate-50/70 border border-slate-100 text-xs">
+                    <div>
+                      <span className="font-bold text-slate-900 block leading-tight">{u.fullName}</span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[10px] text-slate-400 font-mono">@{u.username}</span>
+                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${roleColor}`}>
+                          {roleLabel}
+                        </span>
+                      </div>
+                    </div>
+                    {u.id !== 'usr-admin' && (
+                      <button
+                        onClick={() => deleteUser(u.id)}
+                        className="p-1 text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                        title="حذف کاربر"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  {u.id !== 'usr-1' && (
-                    <button
-                      onClick={() => deleteUser(u.id)}
-                      className="p-1 text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -807,95 +886,155 @@ export const SettingsView: React.FC = () => {
 
       {/* MODAL: ADD NEW ADMIN USER */}
       {showAddUserModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="bg-amber-600 text-white p-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                <UserPlus className="w-4 h-4" />
-                <h3 className="font-bold text-xs">افزودن ادمین جدید</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center">
+                  <UserPlus className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-xs text-white">افزودن کاربر / ادمین جدید</h3>
+                  <p className="text-[10px] text-slate-400">ثبت حساب کاربری جدید برای ورود به سیستم</p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setShowAddUserModal(false)}
-                className="text-white/80 hover:text-white p-1"
+                className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} className="p-4 space-y-3 text-xs text-right">
+            <form onSubmit={handleCreateUser} className="p-5 space-y-3.5 text-xs text-right">
+              {userFormError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{userFormError}</span>
+                </div>
+              )}
+
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-1">نام و نام خانوادگی ادمین:</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="مثلاً: رضا محمدی"
-                  className="w-full p-2 bg-slate-50 rounded-lg border border-slate-200 font-medium"
-                />
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  نام و نام خانوادگی ادمین: <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={fullName}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (userFormError) setUserFormError(null);
+                    }}
+                    placeholder="مثال: سعید صمیمی"
+                    className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-300 text-slate-900 text-xs font-bold focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-1">شماره موبایل:</label>
-                <input
-                  type="text"
-                  required
-                  value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
-                  placeholder="۰۹۱۲..."
-                  className="w-full p-2 bg-slate-50 rounded-lg border border-slate-200 font-medium text-center"
-                />
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  شماره موبایل: <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    required
+                    value={mobile}
+                    onChange={(e) => {
+                      setMobile(e.target.value);
+                      if (userFormError) setUserFormError(null);
+                    }}
+                    placeholder="09121234567"
+                    className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-300 text-slate-900 font-mono text-xs text-left focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-1">نام کاربری (برای لاگین):</label>
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin4"
-                  className="w-full p-2 bg-slate-50 rounded-lg border border-slate-200 font-bold dir-ltr text-center"
-                />
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  نام کاربری (جهت ورود به سیستم): <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    required
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (userFormError) setUserFormError(null);
+                    }}
+                    placeholder="مثال: saeed"
+                    className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-300 text-slate-900 font-mono text-xs text-left font-bold focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all"
+                  />
+                </div>
+                <span className="text-[10px] text-slate-400 mt-1 block">
+                  نام کاربری با حروف انگلیسی یا اعداد (بدون فاصله)
+                </span>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-1">رمز عبور:</label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="******"
-                  className="w-full p-2 bg-slate-50 rounded-lg border border-slate-200 font-bold dir-ltr text-center"
-                />
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  رمز عبور:
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    type={showUserPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (userFormError) setUserFormError(null);
+                    }}
+                    placeholder="پیش‌فرض: 123456"
+                    className="w-full pl-10 pr-3 py-2.5 bg-white rounded-xl border border-slate-300 text-slate-900 font-mono text-xs text-left font-bold focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 placeholder:text-slate-400 placeholder:font-normal outline-none transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowUserPassword(!showUserPassword)}
+                    className="absolute left-2.5 p-1 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                  >
+                    {showUserPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <span className="text-[10px] text-slate-400 mt-1 block">
+                  در صورت خالی گذاشتن، رمز عبور پیش‌فرض «123456» قرار خواهد گرفت.
+                </span>
               </div>
 
               <div>
-                <label className="block text-[10px] font-bold text-slate-700 mb-1">نقش و سطح دسترسی:</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  نقش و سطح دسترسی کاربر:
+                </label>
                 <select
                   value={role}
-                  onChange={(e) => setRole(e.target.value as 'admin' | 'manager')}
-                  className="w-full p-2 bg-slate-50 rounded-lg border border-slate-200 font-bold"
+                  onChange={(e) => setRole(e.target.value as any)}
+                  className="w-full px-3 py-2.5 bg-white rounded-xl border border-slate-300 font-bold text-xs text-slate-800 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 outline-none cursor-pointer"
                 >
-                  <option value="admin">ادمین انبار (عادی)</option>
-                  <option value="manager">مدیر کل انبار (کامل)</option>
+                  <option value="manager">۱. مدیر کل (دسترسی نامحدود به تمامی بخش‌ها، صندوق‌ها و تنظیمات)</option>
+                  <option value="warehouse">۲. انباردار (دسترسی به موجودی انبار، تراکنش‌ها، صورت‌حساب و پیش‌فاکتور)</option>
+                  <option value="seller">۳. فروشنده (دسترسی به موجودی انبار و پیش‌فاکتور فقط)</option>
                 </select>
               </div>
 
-              <div className="pt-2 flex justify-end gap-1.5">
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddUserModal(false)}
-                  className="px-3 py-1.5 border border-slate-200 rounded-lg text-slate-600 font-bold text-[11px]"
+                  className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl font-bold text-xs transition-colors cursor-pointer"
                 >
                   انصراف
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[11px]"
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer"
                 >
-                  ثبت ادمین
+                  ثبت کاربر
                 </button>
               </div>
             </form>
