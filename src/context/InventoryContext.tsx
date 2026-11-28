@@ -5,9 +5,16 @@ import {
   PalletItem,
   ReelItem,
   StandaloneReelItem,
+  CoilPalletItem,
+  CoilCartonItem,
+  CoilCartonSubItem,
   CoilItem,
   BranchItem,
   LooseItem,
+  ConsumableItem,
+  Brand,
+  Thickness,
+  Diameter,
   Transaction,
   Invoice,
   InvoiceLineItem,
@@ -57,11 +64,20 @@ interface InventoryContextType {
   
   // Inventory operations
   unpackPallet: (palletId: string, selectedReelId?: string) => void;
+  unpackCoilPallet: (coilPalletId: string) => void;
   unpackReelToLoose: (reelId: string) => void;
+  unpackCoilCartonToLoose: (cartonId: string) => void;
   unpackCoilToLoose: (coilId: string) => void;
   unpackBranchToLoose: (branchId: string) => void;
   deductFromLooseItem: (looseItemId: string, deductKg: number, notes?: string) => void;
   deductFromReelAndMoveToLoose: (reelId: string, deductKg: number, notes?: string) => void;
+  deductFromCoilCartonAndMoveToLoose: (
+    cartonId: string,
+    deductKg: number,
+    notes?: string,
+    deductCoilsCount?: number,
+    keepInCarton?: boolean
+  ) => void;
   deductFromCoilAndMoveToLoose: (coilId: string, deductKg: number, notes?: string) => void;
   deductFromBranchAndMoveToLoose: (
     branchId: string,
@@ -148,7 +164,14 @@ interface InventoryContextType {
     sourceCategory: string;
     sourceCode: string;
     notes?: string;
+    sourceItem?: {
+      category: Category;
+      id: string;
+      subItemId?: string;
+      keepRemainderInSource?: boolean;
+    };
   }) => void;
+  deleteConsumable: (consumableId: string) => void;
   
   // Selected items helper for header exit/entry action
   selectedItems: SelectedItemForAction[];
@@ -193,6 +216,9 @@ const getInitialState = (): InventoryState => {
           return {
             ...initialInventoryData,
             ...parsed,
+            coilPallets: Array.isArray(parsed.coilPallets) ? parsed.coilPallets : [],
+            coilCartons: Array.isArray(parsed.coilCartons) ? parsed.coilCartons : [],
+            consumables: Array.isArray(parsed.consumables) ? parsed.consumables : [],
             users: mergedUsers,
           };
         }
@@ -631,6 +657,59 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     showToast(`پالت ${pallet.palletCode} باز شد و ${pallet.reels.length} قرقره به بخش قرقره‌ها اضافه شد.`, 'success');
   };
 
+  // Rule: Unpack Coil Pallet (پالت کلاف -> کارتن کلاف‌ها)
+  const unpackCoilPallet = (coilPalletId: string) => {
+    const coilPallet = (state.coilPallets || []).find((p) => p.id === coilPalletId);
+    if (!coilPallet) return;
+
+    const newCartons: CoilCartonItem[] = coilPallet.cartons.map((c, index) => ({
+      id: `crtn-unp-${Date.now()}-${index}`,
+      cartonCode: c.serialNo,
+      brand: coilPallet.brand,
+      thickness: coilPallet.thickness,
+      diameter: coilPallet.diameter,
+      coilLengthMeters: c.coilLengthMeters || coilPallet.coilLengthMeters,
+      coilsCount: c.coilsCount || coilPallet.coilsPerCarton || 1,
+      weightKg: c.weightKg,
+      originPalletCode: coilPallet.palletCode,
+      entryDate: getPersianDateString(),
+      location: coilPallet.location,
+      purchaser: coilPallet.purchaser,
+      buyPricePerKg: coilPallet.buyPricePerKg,
+      notes: `جدا شده از پالت کلاف ${coilPallet.palletCode}`,
+    }));
+
+    const totalUnpackedWeight = coilPallet.cartons.reduce((sum, c) => sum + c.weightKg, 0);
+
+    const newTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'pallet_unpack',
+      title: `باز کردن پالت کلاف ${coilPallet.palletCode} (${coilPallet.brand} - ${coilPallet.thickness} - ${coilPallet.diameter})`,
+      category: 'coil_pallet',
+      itemsCount: coilPallet.cartons.length,
+      totalWeightKg: totalUnpackedWeight,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `پالت کلاف کد ${coilPallet.palletCode} باز شد و ${coilPallet.cartons.length} عدد کارتن کلاف به وزن مجموع ${totalUnpackedWeight} کیلوگرم به دسته کارتن کلاف منتقل شدند.`,
+      itemSummaries: coilPallet.cartons.map(
+        (c) => `کارتن ${c.serialNo} (${c.coilsCount} کلاف ${c.coilLengthMeters} متری): ${c.weightKg} کیلوگرم`
+      ),
+    };
+
+    const updatedCoilPallets = (state.coilPallets || []).filter((p) => p.id !== coilPalletId);
+    const updatedCoilCartons = [...(state.coilCartons || []), ...newCartons];
+
+    updatePresentState({
+      ...state,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
+      transactions: [newTx, ...state.transactions],
+    });
+
+    showToast(`پالت کلاف ${coilPallet.palletCode} باز شد و ${coilPallet.cartons.length} کارتن به بخش کارتن کلاف اضافه شد.`, 'success');
+  };
+
   // Rule: Unpack Reel to Loose (خورده‌فروشی)
   // When a reel in "reels" category is opened for retail, it moves to "loose" category.
   const unpackReelToLoose = (reelId: string) => {
@@ -677,6 +756,52 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
 
     showToast(`قرقره ${reel.reelCode} باز شد و به بخش خورده‌فروشی منتقل گردید.`, 'success');
+  };
+
+  // Rule: Unpack Coil Carton to Loose (کارتن کلاف -> خورده‌فروشی)
+  const unpackCoilCartonToLoose = (cartonId: string) => {
+    const carton = (state.coilCartons || []).find((c) => c.id === cartonId);
+    if (!carton) return;
+
+    const newLooseItem: LooseItem = {
+      id: `los-unp-${Date.now()}`,
+      code: `LSE-${carton.cartonCode}`,
+      brand: carton.brand,
+      thickness: carton.thickness,
+      diameter: carton.diameter,
+      weightKg: carton.weightKg,
+      purchaser: carton.purchaser,
+      buyPricePerKg: carton.buyPricePerKg,
+      description: `کارتن کلاف باز شده ${carton.cartonCode} (${carton.coilsCount} کلاف ${carton.coilLengthMeters} متری) - آماده خورده‌فروشی`,
+      originType: 'opened_coil_carton',
+      entryDate: getPersianDateString(),
+      notes: `انتقال مستقیم از دسته کارتن کلاف به خورده‌فروشی`,
+    };
+
+    const newTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'reel_unpack',
+      title: `انتقال کارتن کلاف ${carton.cartonCode} به دسته خورده‌فروشی`,
+      category: 'coil_carton',
+      itemsCount: carton.coilsCount || 1,
+      totalWeightKg: carton.weightKg,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `کارتن کلاف کد ${carton.cartonCode} شامل ${carton.coilsCount} کلاف به وزن ${carton.weightKg} کیلوگرم به دسته خورده‌فروشی منتقل گردید.`,
+    };
+
+    const updatedCoilCartons = (state.coilCartons || []).filter((c) => c.id !== cartonId);
+    const updatedLoose = [...state.loose, newLooseItem];
+
+    updatePresentState({
+      ...state,
+      coilCartons: updatedCoilCartons,
+      loose: updatedLoose,
+      transactions: [newTx, ...state.transactions],
+    });
+
+    showToast(`کارتن کلاف ${carton.cartonCode} باز شد و به بخش خورده‌فروشی منتقل گردید.`, 'success');
   };
 
   const unpackCoilToLoose = (coilId: string) => {
@@ -857,6 +982,93 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     showToast(`کسر وزن ${deductKg} کیلوگرم ثبت شد و باقیمانده به خورده‌فروشی منتقل گردید.`, 'success');
   };
 
+  // Deduct coils/weight/meters from Coil Carton & either reduce carton count or move remainder to Loose
+  const deductFromCoilCartonAndMoveToLoose = (
+    cartonId: string,
+    deductKg: number,
+    notes?: string,
+    deductCoilsCount?: number,
+    keepInCarton: boolean = true
+  ) => {
+    const carton = (state.coilCartons || []).find((c) => c.id === cartonId);
+    if (!carton || deductKg <= 0) return;
+
+    const totalWeight = carton.weightKg;
+    const remainingWeight = Math.max(0, Math.round((totalWeight - deductKg) * 100) / 100);
+    const currentCoils = carton.coilsCount || 1;
+    const perCoilWeight = currentCoils > 0 ? totalWeight / currentCoils : totalWeight;
+    const coilsToDeduct =
+      deductCoilsCount !== undefined
+        ? deductCoilsCount
+        : Math.max(1, Math.round(deductKg / (perCoilWeight || 1)));
+    const remainingCoils = Math.max(0, currentCoils - coilsToDeduct);
+
+    let updatedCoilCartons = [...(state.coilCartons || [])];
+    let updatedLoose = [...state.loose];
+
+    if (keepInCarton && remainingCoils > 0 && remainingWeight > 0) {
+      updatedCoilCartons = updatedCoilCartons.map((c) =>
+        c.id === cartonId
+          ? {
+              ...c,
+              coilsCount: remainingCoils,
+              weightKg: remainingWeight,
+            }
+          : c
+      );
+    } else {
+      updatedCoilCartons = updatedCoilCartons.filter((c) => c.id !== cartonId);
+      if (remainingWeight > 0) {
+        const newLooseItem: LooseItem = {
+          id: `los-unp-${Date.now()}`,
+          code: `LSE-${carton.cartonCode}`,
+          brand: carton.brand,
+          thickness: carton.thickness,
+          diameter: carton.diameter,
+          weightKg: remainingWeight,
+          purchaser: carton.purchaser,
+          buyPricePerKg: carton.buyPricePerKg,
+          description: `کارتن کلاف باز شده ${carton.cartonCode} (کسر ${deductKg} کیلوگرم${deductCoilsCount ? ` / ${deductCoilsCount} کلاف` : ''}) - آماده خورده‌فروشی`,
+          originType: 'opened_coil_carton',
+          entryDate: getPersianDateString(),
+          notes: notes || `برداشت ${deductKg} کیلوگرم و انتقال باقیمانده به خورده‌فروشی`,
+        };
+        updatedLoose.unshift(newLooseItem);
+      }
+    }
+
+    const newTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'reel_unpack',
+      title: `برداشت ${deductCoilsCount ? `${deductCoilsCount} کلاف (${deductKg} کیلوگرم)` : `${deductKg} کیلوگرم`} از کارتن ${carton.cartonCode}`,
+      category: 'coil_carton',
+      itemsCount: coilsToDeduct,
+      totalWeightKg: deductKg,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `از کارتن کلاف ${carton.cartonCode} مقدار ${deductCoilsCount ? `${deductCoilsCount} کلاف با وزن ` : ''}${deductKg} کیلوگرم برداشت شد. ${
+        keepInCarton && remainingCoils > 0 && remainingWeight > 0
+          ? `باقیمانده شامل ${remainingCoils} کلاف (${remainingWeight} کیلوگرم) در همین کارتن حفظ گردید.`
+          : `باقیمانده به وزن ${remainingWeight} کیلوگرم به بخش خورده‌فروشی انتقال یافت.`
+      } ${notes ? `(توضیحات: ${notes})` : ''}`,
+    };
+
+    updatePresentState({
+      ...state,
+      coilCartons: updatedCoilCartons,
+      loose: updatedLoose,
+      transactions: [newTx, ...state.transactions],
+    });
+
+    showToast(
+      keepInCarton && remainingCoils > 0 && remainingWeight > 0
+        ? `برداشت ${deductCoilsCount ? `${deductCoilsCount} کلاف (${deductKg} کیلوگرم)` : `${deductKg} کیلوگرم`} ثبت شد و کارتن با ${remainingCoils} کلاف به‌روزرسانی گردید.`
+        : `برداشت ${deductKg} کیلوگرم ثبت شد و باقیمانده به خورده‌فروشی منتقل گردید.`,
+      'success'
+    );
+  };
+
   const deductFromCoilAndMoveToLoose = (coilId: string, deductKg: number, notes?: string) => {
     const coil = state.coils.find((c) => c.id === coilId);
     if (!coil || deductKg <= 0) return;
@@ -992,6 +1204,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   ) => {
     let newPallets = [...state.pallets];
     let newReels = [...state.reels];
+    let newCoilPallets = [...(state.coilPallets || [])];
+    let newCoilCartons = [...(state.coilCartons || [])];
     let newCoils = [...state.coils];
     let newBranches = [...state.branches];
     let newLoose = [...state.loose];
@@ -1018,7 +1232,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       newPallets.unshift(pallet);
       addedWeight = pallet.reels.reduce((s, r) => s + r.weightKg, 0);
       addedCount = pallet.reels.length;
-      title = `ورود پالت ${pallet.palletCode} (${pallet.reels.length} قرقره)`;
+      title = `ورود پالت قرقره ${pallet.palletCode} (${pallet.reels.length} قرقره)`;
     } else if (type === 'reel') {
       const reel: StandaloneReelItem = {
         id: `srel-${Date.now()}`,
@@ -1036,6 +1250,48 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       newReels.unshift(reel);
       addedWeight = reel.weightKg;
       title = `ورود قرقره ${reel.reelCode}`;
+    } else if (type === 'coil_pallet') {
+      const cartons: CoilCartonSubItem[] = data.cartons || [];
+      const coilPallet: CoilPalletItem = {
+        id: `cplt-${Date.now()}`,
+        palletCode: data.palletCode || `CPLT-${data.brand.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+        brand: data.brand,
+        thickness: data.thickness,
+        diameter: data.diameter,
+        coilLengthMeters: Number(data.coilLengthMeters) || 50,
+        coilsPerCarton: Number(data.coilsPerCarton) || 3,
+        cartons,
+        status: 'sealed',
+        entryDate: getPersianDateString(),
+        location: data.location || 'سالن اصلی',
+        notes: data.notes,
+        purchaser: purchaserName,
+        buyPricePerKg: pricePerKg || data.buyPricePerKg || 0,
+      };
+      newCoilPallets.unshift(coilPallet);
+      addedWeight = cartons.reduce((s, c) => s + c.weightKg, 0);
+      addedCount = cartons.length;
+      title = `ورود پالت کلاف ${coilPallet.palletCode} (${cartons.length} کارتن)`;
+    } else if (type === 'coil_carton') {
+      const carton: CoilCartonItem = {
+        id: `crtn-${Date.now()}`,
+        cartonCode: data.cartonCode || `CRTN-${Math.floor(1000 + Math.random() * 9000)}`,
+        brand: data.brand,
+        thickness: data.thickness,
+        diameter: data.diameter,
+        coilLengthMeters: Number(data.coilLengthMeters) || 50,
+        coilsCount: Number(data.coilsCount) || 3,
+        weightKg: Number(data.weightKg) || 30,
+        entryDate: getPersianDateString(),
+        location: data.location || 'انبار کارتن کلاف',
+        notes: data.notes,
+        purchaser: purchaserName,
+        buyPricePerKg: pricePerKg || data.buyPricePerKg || 0,
+      };
+      newCoilCartons.unshift(carton);
+      addedWeight = carton.weightKg;
+      addedCount = carton.coilsCount;
+      title = `ورود کارتن کلاف ${carton.cartonCode} (${carton.coilsCount} کلاف)`;
     } else if (type === 'coil') {
       const coil: CoilItem = {
         id: `coil-${Date.now()}`,
@@ -1043,6 +1299,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         brand: data.brand,
         thickness: data.thickness,
         diameter: data.diameter,
+        lengthMeters: data.lengthMeters ? Number(data.lengthMeters) : undefined,
         weightKg: Number(data.weightKg) || 15,
         entryDate: getPersianDateString(),
         location: data.location || 'انبار کلاف',
@@ -1185,6 +1442,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       },
       pallets: newPallets,
       reels: newReels,
+      coilPallets: newCoilPallets,
+      coilCartons: newCoilCartons,
       coils: newCoils,
       branches: newBranches,
       loose: newLoose,
@@ -1208,6 +1467,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   ): Invoice => {
     let updatedPallets = [...state.pallets];
     let updatedReels = [...state.reels];
+    let updatedCoilPallets = [...(state.coilPallets || [])];
+    let updatedCoilCartons = [...(state.coilCartons || [])];
     let updatedCoils = [...state.coils];
     let updatedBranches = [...state.branches];
     let updatedLoose = [...state.loose];
@@ -1234,9 +1495,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       shared: { weightKg: 0, amount: 0, cost: 0, purchaserName: 'حساب مشترک' },
     };
 
-    // Map subItems per pallet to support multiple selections from same pallet
+    // Map subItems per pallet and coil_pallet to support multiple selections
     const palletSubItemsMap = new Map<string, string[]>();
     const wholePalletIds = new Set<string>();
+    const coilPalletSubItemsMap = new Map<string, string[]>();
+    const wholeCoilPalletIds = new Set<string>();
 
     itemsToExit.forEach((item, index) => {
       totalWeight += item.weightKg;
@@ -1273,9 +1536,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         diameter: item.diameter,
         categoryName:
           item.category === 'pallet'
-            ? 'پالت'
+            ? 'پالت قرقره'
             : item.category === 'reel'
             ? 'قرقره'
+            : item.category === 'coil_pallet'
+            ? 'پالت کلاف'
+            : item.category === 'coil_carton'
+            ? 'کارتن کلاف'
             : item.category === 'coil'
             ? 'کلاف'
             : item.category === 'branch'
@@ -1307,6 +1574,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       } else if (item.category === 'reel') {
         updatedReels = updatedReels.filter((r) => r.id !== item.id);
+      } else if (item.category === 'coil_pallet') {
+        if (item.subItemId) {
+          const arr = coilPalletSubItemsMap.get(item.id) || [];
+          arr.push(item.subItemId);
+          coilPalletSubItemsMap.set(item.id, arr);
+        } else {
+          wholeCoilPalletIds.add(item.id);
+        }
+      } else if (item.category === 'coil_carton') {
+        updatedCoilCartons = updatedCoilCartons.filter((c) => c.id !== item.id);
       } else if (item.category === 'coil') {
         updatedCoils = updatedCoils.filter((c) => c.id !== item.id);
       } else if (item.category === 'branch') {
@@ -1351,6 +1628,44 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     updatedPallets = remainingPallets;
     updatedReels = [...updatedReels, ...newStandaloneFromPallets];
+
+    // Process Coil Pallets with unpack logic -> remaining cartons move to coilCartons
+    const remainingCoilPallets: CoilPalletItem[] = [];
+    const newStandaloneFromCoilPallets: CoilCartonItem[] = [];
+
+    updatedCoilPallets.forEach((cp) => {
+      if (wholeCoilPalletIds.has(cp.id)) {
+        return;
+      }
+      if (coilPalletSubItemsMap.has(cp.id)) {
+        const removedSubIds = new Set(coilPalletSubItemsMap.get(cp.id));
+        const remainingCartons = cp.cartons.filter((c) => !removedSubIds.has(c.id));
+
+        remainingCartons.forEach((c, idx) => {
+          newStandaloneFromCoilPallets.push({
+            id: `crtn-exit-unp-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+            cartonCode: c.serialNo,
+            brand: cp.brand,
+            thickness: cp.thickness,
+            diameter: cp.diameter,
+            coilLengthMeters: c.coilLengthMeters || cp.coilLengthMeters,
+            coilsCount: c.coilsCount || cp.coilsPerCarton || 1,
+            weightKg: c.weightKg,
+            originPalletCode: cp.palletCode,
+            entryDate: getPersianDateString(),
+            location: cp.location,
+            purchaser: cp.purchaser,
+            buyPricePerKg: cp.buyPricePerKg,
+            notes: `باقیمانده از پالت کلاف ${cp.palletCode} پس از خروج کارتن`,
+          });
+        });
+        return;
+      }
+      remainingCoilPallets.push(cp);
+    });
+
+    updatedCoilPallets = remainingCoilPallets;
+    updatedCoilCartons = [...updatedCoilCartons, ...newStandaloneFromCoilPallets];
 
     const invoiceNum =
       customInvoiceNum ||
@@ -1460,6 +1775,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       balanceAdjustments: newAdjustments,
       pallets: updatedPallets,
       reels: updatedReels,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
       coils: updatedCoils,
       branches: updatedBranches,
       loose: updatedLoose,
@@ -1492,6 +1809,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     let updatedPallets = [...state.pallets];
     let updatedReels = [...state.reels];
+    let updatedCoilPallets = [...(state.coilPallets || [])];
+    let updatedCoilCartons = [...(state.coilCartons || [])];
     let updatedCoils = [...state.coils];
     let updatedBranches = [...state.branches];
     let updatedLoose = [...state.loose];
@@ -1499,19 +1818,70 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // Restore original items or line items
     if (inv.originalItems && inv.originalItems.length > 0) {
       inv.originalItems.forEach((orig, idx) => {
-        if (orig.category === 'reel') {
+        if (orig.category === 'reel' || (orig.category === 'pallet' && orig.subItemId)) {
           const newReel: StandaloneReelItem = {
             id: `srel-rest-${Date.now()}-${idx}`,
-            reelCode: `REEL-RST-${Math.floor(100 + Math.random() * 900)}`,
+            reelCode: orig.serialNo || `REEL-RST-${Math.floor(100 + Math.random() * 900)}`,
             brand: orig.brand,
             thickness: orig.thickness,
             diameter: orig.diameter,
             weightKg: orig.weightKg,
+            originPalletCode: orig.palletCode,
             entryDate: getPersianDateString(),
             location: 'انبار (برگشتی از پیش‌فاکتور)',
+            purchaser: orig.purchaser,
+            buyPricePerKg: orig.buyPricePerKg,
             notes: `برگشت به انبار پس از لغو پیش‌فاکتور ${inv.invoiceNumber}`,
           };
           updatedReels.unshift(newReel);
+        } else if (orig.category === 'coil_carton' || (orig.category === 'coil_pallet' && orig.subItemId)) {
+          const newCarton: CoilCartonItem = {
+            id: `crtn-rest-${Date.now()}-${idx}`,
+            cartonCode: orig.serialNo || `CRTN-RST-${Math.floor(100 + Math.random() * 900)}`,
+            brand: orig.brand,
+            thickness: orig.thickness,
+            diameter: orig.diameter,
+            coilLengthMeters: orig.coilLengthMeters || 50,
+            coilsCount: orig.coilsCount || 1,
+            weightKg: orig.weightKg,
+            originPalletCode: orig.palletCode,
+            entryDate: getPersianDateString(),
+            location: 'انبار کارتن کلاف (برگشتی)',
+            purchaser: orig.purchaser,
+            buyPricePerKg: orig.buyPricePerKg,
+            notes: `برگشت به انبار پس از لغو پیش‌فاکتور ${inv.invoiceNumber}`,
+          };
+          updatedCoilCartons.unshift(newCarton);
+        } else if (orig.category === 'coil_pallet') {
+          const restoredCartons: CoilCartonSubItem[] =
+            orig.cartons && orig.cartons.length > 0
+              ? orig.cartons
+              : [
+                  {
+                    id: `crtn-sub-rest-${Date.now()}-${idx}`,
+                    serialNo: orig.serialNo || `C-${Math.floor(100 + Math.random() * 900)}`,
+                    coilsCount: orig.coilsCount || 1,
+                    coilLengthMeters: orig.coilLengthMeters || 50,
+                    weightKg: orig.weightKg,
+                  },
+                ];
+          const newCoilPallet: CoilPalletItem = {
+            id: `cplt-rest-${Date.now()}-${idx}`,
+            palletCode: orig.palletCode || `CPLT-RST-${Math.floor(100 + Math.random() * 900)}`,
+            brand: orig.brand,
+            thickness: orig.thickness,
+            diameter: orig.diameter,
+            coilLengthMeters: orig.coilLengthMeters || restoredCartons[0]?.coilLengthMeters || 50,
+            coilsPerCarton: orig.coilsCount || restoredCartons[0]?.coilsCount || 1,
+            cartons: restoredCartons,
+            entryDate: getPersianDateString(),
+            location: 'انبار (برگشتی از پیش‌فاکتور)',
+            status: 'opened',
+            purchaser: orig.purchaser,
+            buyPricePerKg: orig.buyPricePerKg,
+            notes: `برگشت به انبار پس از لغو پیش‌فاکتور ${inv.invoiceNumber}`,
+          };
+          updatedCoilPallets.unshift(newCoilPallet);
         } else if (orig.category === 'coil') {
           const newCoil: CoilItem = {
             id: `coil-rest-${Date.now()}-${idx}`,
@@ -1619,6 +1989,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       pallets: updatedPallets,
       reels: updatedReels,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
       coils: updatedCoils,
       branches: updatedBranches,
       loose: updatedLoose,
@@ -1895,14 +2267,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     let updatedPallets = [...state.pallets];
     let updatedReels = [...state.reels];
+    let updatedCoilPallets = [...(state.coilPallets || [])];
+    let updatedCoilCartons = [...(state.coilCartons || [])];
     let updatedCoils = [...state.coils];
     let updatedBranches = [...state.branches];
     let updatedLoose = [...state.loose];
     const newConsignments: ConsignmentItem[] = [];
 
-    // Map subItems per pallet
+    // Map subItems per pallet and coil_pallet
     const palletSubItemsMap = new Map<string, string[]>();
     const wholePalletIds = new Set<string>();
+    const coilPalletSubItemsMap = new Map<string, string[]>();
+    const wholeCoilPalletIds = new Set<string>();
 
     items.forEach((item, index) => {
       const code = `AMN-${Date.now().toString().slice(-4)}-${index + 1}`;
@@ -1935,8 +2311,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         } else {
           wholePalletIds.add(item.id);
         }
+      } else if (item.category === 'coil_pallet') {
+        if (item.subItemId) {
+          const arr = coilPalletSubItemsMap.get(item.id) || [];
+          arr.push(item.subItemId);
+          coilPalletSubItemsMap.set(item.id, arr);
+        } else {
+          wholeCoilPalletIds.add(item.id);
+        }
       } else if (item.category === 'reel') {
         updatedReels = updatedReels.filter((r) => r.id !== item.id);
+      } else if (item.category === 'coil_carton') {
+        updatedCoilCartons = updatedCoilCartons.filter((c) => c.id !== item.id);
       } else if (item.category === 'coil') {
         updatedCoils = updatedCoils.filter((c) => c.id !== item.id);
       } else if (item.category === 'branch') {
@@ -1957,7 +2343,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (palletSubItemsMap.has(pallet.id)) {
         const removedSubItemIds = new Set(palletSubItemsMap.get(pallet.id));
         const remainingReels = pallet.reels.filter((r) => !removedSubItemIds.has(r.id));
-        
+
         // Unpack all remaining reels into standalone reels!
         remainingReels.forEach((r, idx) => {
           newStandaloneFromPallets.push({
@@ -1970,7 +2356,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             originPalletCode: pallet.palletCode,
             entryDate: getPersianDateString(),
             location: pallet.location,
-            notes: `باقیمانده از پالت ${pallet.palletCode} پس از انتقال قرقره به امانی`,
+            purchaser: pallet.purchaser,
+            buyPricePerKg: pallet.buyPricePerKg,
+            notes: `باقیمانده از پالت قرقره ${pallet.palletCode} پس از انتقال قرقره به امانی`,
           });
         });
         return;
@@ -1980,6 +2368,44 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     updatedPallets = remainingPallets;
     updatedReels = [...updatedReels, ...newStandaloneFromPallets];
+
+    // Process Coil Pallets -> remaining cartons move to standalone CoilCartons
+    const remainingCoilPallets: CoilPalletItem[] = [];
+    const newCartonsFromCoilPallets: CoilCartonItem[] = [];
+
+    updatedCoilPallets.forEach((cp) => {
+      if (wholeCoilPalletIds.has(cp.id)) {
+        return;
+      }
+      if (coilPalletSubItemsMap.has(cp.id)) {
+        const removedSubItemIds = new Set(coilPalletSubItemsMap.get(cp.id));
+        const remainingCartons = cp.cartons.filter((c) => !removedSubItemIds.has(c.id));
+
+        remainingCartons.forEach((c, idx) => {
+          newCartonsFromCoilPallets.push({
+            id: `ccrt-csg-unp-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+            cartonCode: c.serialNo,
+            brand: cp.brand,
+            thickness: cp.thickness,
+            diameter: cp.diameter,
+            coilLengthMeters: c.coilLengthMeters || cp.coilLengthMeters,
+            coilsCount: c.coilsCount || cp.coilsPerCarton,
+            weightKg: c.weightKg,
+            originPalletCode: cp.palletCode,
+            entryDate: getPersianDateString(),
+            location: cp.location,
+            purchaser: cp.purchaser,
+            buyPricePerKg: cp.buyPricePerKg,
+            notes: `باقیمانده از پالت کلاف ${cp.palletCode} پس از انتقال کارتن به امانی`,
+          });
+        });
+        return;
+      }
+      remainingCoilPallets.push(cp);
+    });
+
+    updatedCoilPallets = remainingCoilPallets;
+    updatedCoilCartons = [...updatedCoilCartons, ...newCartonsFromCoilPallets];
 
     const totalWeight = items.reduce((acc, i) => acc + i.weightKg, 0);
 
@@ -2001,6 +2427,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       pallets: updatedPallets,
       reels: updatedReels,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
       coils: updatedCoils,
       branches: updatedBranches,
       loose: updatedLoose,
@@ -2019,6 +2447,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     let updatedPallets = [...state.pallets];
     let updatedReels = [...state.reels];
+    let updatedCoilPallets = [...(state.coilPallets || [])];
+    let updatedCoilCartons = [...(state.coilCartons || [])];
     let updatedCoils = [...state.coils];
     let updatedBranches = [...state.branches];
     let updatedLoose = [...state.loose];
@@ -2036,13 +2466,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             : '') ||
           csg.code;
 
-        // Reel that originated from a pallet
         const existingPalletIdx = updatedPallets.findIndex(
           (p) => p.palletCode === palletCode || p.id === csg.originalItemData?.id
         );
 
         if (existingPalletIdx >= 0) {
-          // Pallet still exists! Put reel back into pallet reels
           const targetPallet = updatedPallets[existingPalletIdx];
           const restoredSubItem: ReelItem = {
             id: csg.originalItemData?.subItemId || `rel-${Date.now()}`,
@@ -2055,7 +2483,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             reels: [restoredSubItem, ...targetPallet.reels],
           };
         } else {
-          // Pallet was previously emptied, recreate the pallet with this returned reel
           const newPallet: PalletItem = {
             id: csg.originalItemData?.id || `plt-ret-${Date.now()}`,
             palletCode: palletCode,
@@ -2077,7 +2504,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           updatedPallets.unshift(newPallet);
         }
       } else {
-        // Whole Pallet returned
         const restoredPallet: PalletItem = {
           id: csg.originalItemData?.id || `plt-ret-${Date.now()}`,
           palletCode: csg.code,
@@ -2098,6 +2524,75 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
         updatedPallets.unshift(restoredPallet);
       }
+    } else if (csg.category === 'coil_pallet') {
+      const palletCode = (csg.originalItemData as any)?.palletCode || csg.code;
+      const isSubItem = Boolean(csg.originalItemData?.subItemId);
+      const coilsCount = csg.originalItemData?.coilsCount || 3;
+      const coilLengthMeters = csg.originalItemData?.coilLengthMeters || 50;
+
+      if (isSubItem) {
+        const restoredSerialNo =
+          csg.originalItemData?.serialNo || csg.code;
+
+        const existingIdx = updatedCoilPallets.findIndex(
+          (p) => p.palletCode === palletCode || p.id === csg.originalItemData?.id
+        );
+
+        const restoredCartonSub: CoilCartonSubItem = {
+          id: csg.originalItemData?.subItemId || `ccrt-${Date.now()}`,
+          serialNo: restoredSerialNo,
+          coilsCount,
+          coilLengthMeters,
+          weightKg: csg.weightKg,
+        };
+
+        if (existingIdx >= 0) {
+          const targetCP = updatedCoilPallets[existingIdx];
+          updatedCoilPallets[existingIdx] = {
+            ...targetCP,
+            status: targetCP.status || 'opened',
+            cartons: [restoredCartonSub, ...targetCP.cartons],
+          };
+        } else {
+          updatedCoilPallets.unshift({
+            id: csg.originalItemData?.id || `cplt-ret-${Date.now()}`,
+            palletCode,
+            brand: csg.brand,
+            thickness: csg.thickness,
+            diameter: csg.diameter,
+            coilLengthMeters,
+            coilsPerCarton: coilsCount,
+            status: 'opened',
+            entryDate: getPersianDateString(),
+            location: 'انبار اصلی',
+            notes: `بازگشت به پالت کلاف از امانی ${csg.recipientName}`,
+            cartons: [restoredCartonSub],
+          });
+        }
+      } else {
+        updatedCoilPallets.unshift({
+          id: csg.originalItemData?.id || `cplt-ret-${Date.now()}`,
+          palletCode,
+          brand: csg.brand,
+          thickness: csg.thickness,
+          diameter: csg.diameter,
+          coilLengthMeters,
+          coilsPerCarton: coilsCount,
+          status: (csg.originalItemData as any)?.status || 'sealed',
+          entryDate: getPersianDateString(),
+          location: 'انبار اصلی',
+          notes: `بازگشت از امانی ${csg.recipientName}`,
+          cartons: (csg.originalItemData as any)?.cartons || [
+            {
+              id: `ccrt-${Date.now()}`,
+              serialNo: `${palletCode}-1`,
+              coilsCount,
+              coilLengthMeters,
+              weightKg: csg.weightKg,
+            },
+          ],
+        });
+      }
     } else if (csg.category === 'reel') {
       const restoredReel: StandaloneReelItem = {
         id: csg.originalItemData?.id || `srel-csg-ret-${Date.now()}`,
@@ -2112,6 +2607,21 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         notes: `برگشتی از امانی ${csg.recipientName}`,
       };
       updatedReels.unshift(restoredReel);
+    } else if (csg.category === 'coil_carton') {
+      updatedCoilCartons.unshift({
+        id: csg.originalItemData?.id || `ccrt-csg-ret-${Date.now()}`,
+        cartonCode: csg.originalItemData?.serialNo || csg.code,
+        brand: csg.brand,
+        thickness: csg.thickness,
+        diameter: csg.diameter,
+        coilLengthMeters: csg.originalItemData?.coilLengthMeters || 50,
+        coilsCount: csg.originalItemData?.coilsCount || 3,
+        weightKg: csg.weightKg,
+        originPalletCode: csg.originalItemData?.palletCode || 'امانی',
+        entryDate: getPersianDateString(),
+        location: 'انبار اصلی',
+        notes: `برگشتی از امانی ${csg.recipientName}`,
+      });
     } else if (csg.category === 'coil') {
       updatedCoils.unshift({
         id: csg.originalItemData?.id || `coil-csg-ret-${Date.now()}`,
@@ -2119,6 +2629,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         brand: csg.brand,
         thickness: csg.thickness,
         diameter: csg.diameter,
+        lengthMeters: csg.originalItemData?.lengthMeters,
         weightKg: csg.weightKg,
         entryDate: getPersianDateString(),
         location: 'انبار اصلی',
@@ -2175,6 +2686,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       pallets: updatedPallets,
       reels: updatedReels,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
       coils: updatedCoils,
       branches: updatedBranches,
       loose: updatedLoose,
@@ -2632,6 +3145,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const deleteInventoryItem = (category: Category, id: string) => {
     let newPallets = [...state.pallets];
     let newReels = [...state.reels];
+    let newCoilPallets = [...(state.coilPallets || [])];
+    let newCoilCartons = [...(state.coilCartons || [])];
     let newCoils = [...state.coils];
     let newBranches = [...state.branches];
     let newLoose = [...state.loose];
@@ -2639,12 +3154,20 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (category === 'pallet') {
       const p = newPallets.find((x) => x.id === id);
-      itemTitle = p ? `پالت ${p.palletCode}` : 'پالت';
+      itemTitle = p ? `پالت قرقره ${p.palletCode}` : 'پالت قرقره';
       newPallets = newPallets.filter((x) => x.id !== id);
     } else if (category === 'reel') {
       const r = newReels.find((x) => x.id === id);
       itemTitle = r ? `قرقره ${r.reelCode}` : 'قرقره';
       newReels = newReels.filter((x) => x.id !== id);
+    } else if (category === 'coil_pallet') {
+      const cp = newCoilPallets.find((x) => x.id === id);
+      itemTitle = cp ? `پالت کلاف ${cp.palletCode}` : 'پالت کلاف';
+      newCoilPallets = newCoilPallets.filter((x) => x.id !== id);
+    } else if (category === 'coil_carton') {
+      const cc = newCoilCartons.find((x) => x.id === id);
+      itemTitle = cc ? `کارتن کلاف ${cc.cartonCode}` : 'کارتن کلاف';
+      newCoilCartons = newCoilCartons.filter((x) => x.id !== id);
     } else if (category === 'coil') {
       const c = newCoils.find((x) => x.id === id);
       itemTitle = c ? `کلاف ${c.code}` : 'کلاف';
@@ -2665,12 +3188,19 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const config = getSupabaseConfig();
     if (config.isConfigured) {
       const client = getSupabaseClient();
-      if (client) {
-        const tableName = category === 'pallet' ? 'pallets' 
-                        : category === 'reel' ? 'reels' 
-                        : category === 'coil' ? 'coils' 
-                        : category === 'branch' ? 'branches' 
-                        : 'loose_items';
+      const tableName =
+        category === 'pallet'
+          ? 'pallets'
+          : category === 'reel'
+          ? 'reels'
+          : category === 'coil'
+          ? 'coils'
+          : category === 'branch'
+          ? 'branches'
+          : category === 'loose'
+          ? 'loose_items'
+          : null;
+      if (client && tableName) {
         client.from(tableName).delete().eq('id', id).then(({ error }) => {
           if (error) console.warn(`Failed to delete item ${id} from Supabase table ${tableName}:`, error);
         });
@@ -2681,6 +3211,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       pallets: newPallets,
       reels: newReels,
+      coilPallets: newCoilPallets,
+      coilCartons: newCoilCartons,
       coils: newCoils,
       branches: newBranches,
       loose: newLoose,
@@ -2746,6 +3278,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     let updatedPallets = [...state.pallets];
     let updatedReels = [...state.reels];
+    let updatedCoilPallets = [...(state.coilPallets || [])];
+    let updatedCoilCartons = [...(state.coilCartons || [])];
     let updatedCoils = [...state.coils];
     let updatedBranches = [...state.branches];
     let updatedLoose = [...state.loose];
@@ -2821,6 +3355,73 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           };
           updatedPallets.unshift(restoredPallet);
         }
+      } else if (csg.category === 'coil_pallet') {
+        const palletCode = (csg.originalItemData as any)?.palletCode || csg.code;
+        const isSubItem = Boolean(csg.originalItemData?.subItemId);
+        const coilsCount = csg.originalItemData?.coilsCount || 3;
+        const coilLengthMeters = csg.originalItemData?.coilLengthMeters || 50;
+
+        if (isSubItem) {
+          const restoredSerialNo = csg.originalItemData?.serialNo || csg.code;
+          const existingIdx = updatedCoilPallets.findIndex(
+            (p) => p.palletCode === palletCode || p.id === csg.originalItemData?.id
+          );
+
+          const restoredCartonSub: CoilCartonSubItem = {
+            id: csg.originalItemData?.subItemId || `ccrt-${Date.now()}`,
+            serialNo: restoredSerialNo,
+            coilsCount,
+            coilLengthMeters,
+            weightKg: csg.weightKg,
+          };
+
+          if (existingIdx >= 0) {
+            const targetCP = updatedCoilPallets[existingIdx];
+            updatedCoilPallets[existingIdx] = {
+              ...targetCP,
+              status: targetCP.status || 'opened',
+              cartons: [restoredCartonSub, ...targetCP.cartons],
+            };
+          } else {
+            updatedCoilPallets.unshift({
+              id: csg.originalItemData?.id || `cplt-ret-${Date.now()}`,
+              palletCode,
+              brand: csg.brand,
+              thickness: csg.thickness,
+              diameter: csg.diameter,
+              coilLengthMeters,
+              coilsPerCarton: coilsCount,
+              status: 'opened',
+              entryDate: getPersianDateString(),
+              location: 'انبار اصلی',
+              notes: `بازگشت به پالت کلاف از حذف امانی ${csg.recipientName}`,
+              cartons: [restoredCartonSub],
+            });
+          }
+        } else {
+          updatedCoilPallets.unshift({
+            id: csg.originalItemData?.id || `cplt-ret-${Date.now()}`,
+            palletCode,
+            brand: csg.brand,
+            thickness: csg.thickness,
+            diameter: csg.diameter,
+            coilLengthMeters,
+            coilsPerCarton: coilsCount,
+            status: (csg.originalItemData as any)?.status || 'sealed',
+            entryDate: getPersianDateString(),
+            location: 'انبار اصلی',
+            notes: `بازگشت از امانی ${csg.recipientName}`,
+            cartons: (csg.originalItemData as any)?.cartons || [
+              {
+                id: `ccrt-${Date.now()}`,
+                serialNo: `${palletCode}-1`,
+                coilsCount,
+                coilLengthMeters,
+                weightKg: csg.weightKg,
+              },
+            ],
+          });
+        }
       } else if (csg.category === 'reel') {
         updatedReels.unshift({
           id: csg.originalItemData?.id || `srel-csg-ret-${Date.now()}`,
@@ -2834,6 +3435,21 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           location: 'انبار اصلی',
           notes: `برگشتی از امانی ${csg.recipientName}`,
         });
+      } else if (csg.category === 'coil_carton') {
+        updatedCoilCartons.unshift({
+          id: csg.originalItemData?.id || `ccrt-csg-ret-${Date.now()}`,
+          cartonCode: csg.originalItemData?.serialNo || csg.code,
+          brand: csg.brand,
+          thickness: csg.thickness,
+          diameter: csg.diameter,
+          coilLengthMeters: csg.originalItemData?.coilLengthMeters || 50,
+          coilsCount: csg.originalItemData?.coilsCount || 3,
+          weightKg: csg.weightKg,
+          originPalletCode: csg.originalItemData?.palletCode || 'امانی',
+          entryDate: getPersianDateString(),
+          location: 'انبار اصلی',
+          notes: `برگشتی از امانی ${csg.recipientName}`,
+        });
       } else if (csg.category === 'coil') {
         updatedCoils.unshift({
           id: csg.originalItemData?.id || `coil-csg-ret-${Date.now()}`,
@@ -2841,6 +3457,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           brand: csg.brand,
           thickness: csg.thickness,
           diameter: csg.diameter,
+          lengthMeters: csg.originalItemData?.lengthMeters,
           weightKg: csg.weightKg,
           entryDate: getPersianDateString(),
           location: 'انبار اصلی',
@@ -2892,7 +3509,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       details: `رکورد امانی کد ${csg.code} مربوط به ${csg.recipientName} به وزن ${csg.weightKg} کیلوگرم از سیستم حذف شد.${returnToStock ? ' (موجودی کالا به انبار بازگردانده شد)' : ''}`,
     };
 
-    // Explicitly delete from Supabase table if configured to prevent phantom records
     const config = getSupabaseConfig();
     if (config.isConfigured) {
       const client = getSupabaseClient();
@@ -2907,6 +3523,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       pallets: updatedPallets,
       reels: updatedReels,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
       coils: updatedCoils,
       branches: updatedBranches,
       loose: updatedLoose,
@@ -2926,14 +3544,289 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     sourceCategory: string;
     sourceCode: string;
     notes?: string;
+    sourceItem?: {
+      category: Category;
+      id: string;
+      subItemId?: string;
+      keepRemainderInSource?: boolean;
+    };
   }) => {
+    const deductW = Math.round(itemData.weightKg * 100) / 100;
+    if (deductW <= 0) return;
+
+    let updatedPallets = [...state.pallets];
+    let updatedReels = [...state.reels];
+    let updatedCoilPallets = [...(state.coilPallets || [])];
+    let updatedCoilCartons = [...(state.coilCartons || [])];
+    let updatedCoils = [...state.coils];
+    let updatedBranches = [...state.branches];
+    let updatedLoose = [...state.loose];
+
+    if (itemData.sourceItem) {
+      const { category, id, subItemId, keepRemainderInSource } = itemData.sourceItem;
+
+      if (category === 'reel') {
+        const target = updatedReels.find((r) => r.id === id);
+        if (target) {
+          const rem = Math.max(0, Math.round((target.weightKg - deductW) * 100) / 100);
+          updatedReels = updatedReels.filter((r) => r.id !== id);
+          if (rem > 0.05) {
+            updatedLoose.push({
+              id: `los-cons-${Date.now()}`,
+              code: `LSE-${target.reelCode}`,
+              brand: target.brand,
+              thickness: target.thickness,
+              diameter: target.diameter,
+              weightKg: rem,
+              purchaser: target.purchaser,
+              buyPricePerKg: target.buyPricePerKg,
+              description: `باقیمانده قرقره ${target.reelCode} پس از مصرف کارخانه (${itemData.purpose})`,
+              originType: 'opened_reel',
+              entryDate: getPersianDateString(),
+              notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
+            });
+          }
+        }
+      } else if (category === 'loose') {
+        const target = updatedLoose.find((l) => l.id === id);
+        if (target) {
+          const rem = Math.max(0, Math.round((target.weightKg - deductW) * 100) / 100);
+          if (rem > 0.05) {
+            updatedLoose = updatedLoose.map((l) =>
+              l.id === id ? { ...l, weightKg: rem } : l
+            );
+          } else {
+            updatedLoose = updatedLoose.filter((l) => l.id !== id);
+          }
+        }
+      } else if (category === 'coil_carton') {
+        const target = updatedCoilCartons.find((c) => c.id === id);
+        if (target) {
+          const rem = Math.max(0, Math.round((target.weightKg - deductW) * 100) / 100);
+          const oldCoils = target.coilsCount || 1;
+          const avgPerCoil = target.weightKg / oldCoils;
+          const usedCoils = Math.max(1, Math.round(deductW / (avgPerCoil || 1)));
+          const remCoils = Math.max(0, oldCoils - usedCoils);
+
+          if (rem > 0.05) {
+            if (keepRemainderInSource && remCoils > 0) {
+              updatedCoilCartons = updatedCoilCartons.map((c) =>
+                c.id === id ? { ...c, coilsCount: remCoils, weightKg: rem } : c
+              );
+            } else {
+              updatedCoilCartons = updatedCoilCartons.filter((c) => c.id !== id);
+              updatedLoose.push({
+                id: `los-cons-${Date.now()}`,
+                code: `LSE-${target.cartonCode}`,
+                brand: target.brand,
+                thickness: target.thickness,
+                diameter: target.diameter,
+                weightKg: rem,
+                purchaser: target.purchaser,
+                buyPricePerKg: target.buyPricePerKg,
+                description: `باقیمانده کارتن کلاف ${target.cartonCode} پس از مصرف کارخانه (${itemData.purpose})`,
+                originType: 'opened_coil_carton',
+                entryDate: getPersianDateString(),
+                notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
+              });
+            }
+          } else {
+            updatedCoilCartons = updatedCoilCartons.filter((c) => c.id !== id);
+          }
+        }
+      } else if (category === 'coil') {
+        const target = updatedCoils.find((c) => c.id === id);
+        if (target) {
+          const rem = Math.max(0, Math.round((target.weightKg - deductW) * 100) / 100);
+          updatedCoils = updatedCoils.filter((c) => c.id !== id);
+          if (rem > 0.05) {
+            updatedLoose.push({
+              id: `los-cons-${Date.now()}`,
+              code: `LSE-COIL-${target.code}`,
+              brand: target.brand,
+              thickness: target.thickness,
+              diameter: target.diameter,
+              weightKg: rem,
+              purchaser: target.purchaser,
+              buyPricePerKg: target.buyPricePerKg,
+              description: `باقیمانده کلاف ${target.code} پس از مصرف کارخانه (${itemData.purpose})`,
+              originType: 'opened_coil',
+              entryDate: getPersianDateString(),
+              notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
+            });
+          }
+        }
+      } else if (category === 'branch') {
+        const target = updatedBranches.find((b) => b.id === id);
+        if (target) {
+          const rem = Math.max(0, Math.round((target.totalWeightKg - deductW) * 100) / 100);
+          const oldCount = target.count || 1;
+          const avgPerBranch = target.totalWeightKg / oldCount;
+          const usedCount = Math.max(1, Math.round(deductW / (avgPerBranch || 1)));
+          const remCount = Math.max(0, oldCount - usedCount);
+
+          if (rem > 0.05) {
+            if (keepRemainderInSource && remCount > 0) {
+              updatedBranches = updatedBranches.map((b) =>
+                b.id === id ? { ...b, count: remCount, totalWeightKg: rem } : b
+              );
+            } else {
+              updatedBranches = updatedBranches.filter((b) => b.id !== id);
+              updatedLoose.push({
+                id: `los-cons-${Date.now()}`,
+                code: `LSE-BRN-${target.code}`,
+                brand: target.brand,
+                thickness: target.thickness,
+                diameter: target.diameter,
+                weightKg: rem,
+                purchaser: target.purchaser,
+                buyPricePerKg: target.buyPricePerKg,
+                description: `باقیمانده بندیل شاخه ${target.code} پس از مصرف کارخانه (${itemData.purpose})`,
+                originType: 'opened_branch',
+                entryDate: getPersianDateString(),
+                notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
+              });
+            }
+          } else {
+            updatedBranches = updatedBranches.filter((b) => b.id !== id);
+          }
+        }
+      } else if (category === 'pallet') {
+        const pallet = updatedPallets.find((p) => p.id === id);
+        if (pallet) {
+          updatedPallets = updatedPallets.filter((p) => p.id !== id);
+          if (subItemId) {
+            const targetReel = pallet.reels.find((r) => r.id === subItemId);
+            const otherReels = pallet.reels.filter((r) => r.id !== subItemId);
+            otherReels.forEach((r, idx) => {
+              updatedReels.push({
+                id: `srel-cons-${Date.now()}-${idx}`,
+                reelCode: r.serialNo,
+                brand: pallet.brand,
+                thickness: pallet.thickness,
+                diameter: pallet.diameter,
+                weightKg: r.weightKg,
+                originPalletCode: pallet.palletCode,
+                entryDate: getPersianDateString(),
+                location: pallet.location,
+                purchaser: pallet.purchaser,
+                buyPricePerKg: pallet.buyPricePerKg,
+                notes: `باقیمانده از پالت ${pallet.palletCode} پس از برداشت مصرفی واته`,
+              });
+            });
+            if (targetReel) {
+              const rem = Math.max(0, Math.round((targetReel.weightKg - deductW) * 100) / 100);
+              if (rem > 0.05) {
+                updatedLoose.push({
+                  id: `los-cons-${Date.now()}`,
+                  code: `LSE-${targetReel.serialNo}`,
+                  brand: pallet.brand,
+                  thickness: pallet.thickness,
+                  diameter: pallet.diameter,
+                  weightKg: rem,
+                  purchaser: pallet.purchaser,
+                  buyPricePerKg: pallet.buyPricePerKg,
+                  description: `باقیمانده قرقره ${targetReel.serialNo} (پالت ${pallet.palletCode}) پس از مصرف کارخانه`,
+                  originType: 'opened_reel',
+                  entryDate: getPersianDateString(),
+                  notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
+                });
+              }
+            }
+          } else {
+            const totalW = pallet.reels.reduce((s, r) => s + r.weightKg, 0);
+            const rem = Math.max(0, Math.round((totalW - deductW) * 100) / 100);
+            if (rem > 0.05) {
+              updatedLoose.push({
+                id: `los-cons-${Date.now()}`,
+                code: `LSE-${pallet.palletCode}`,
+                brand: pallet.brand,
+                thickness: pallet.thickness,
+                diameter: pallet.diameter,
+                weightKg: rem,
+                purchaser: pallet.purchaser,
+                buyPricePerKg: pallet.buyPricePerKg,
+                description: `باقیمانده پالت ${pallet.palletCode} پس از مصرف کارخانه`,
+                originType: 'opened_reel',
+                entryDate: getPersianDateString(),
+              });
+            }
+          }
+        }
+      } else if (category === 'coil_pallet') {
+        const cp = updatedCoilPallets.find((p) => p.id === id);
+        if (cp) {
+          updatedCoilPallets = updatedCoilPallets.filter((p) => p.id !== id);
+          if (subItemId) {
+            const targetCarton = cp.cartons.find((c) => c.id === subItemId);
+            const otherCartons = cp.cartons.filter((c) => c.id !== subItemId);
+            otherCartons.forEach((c, idx) => {
+              updatedCoilCartons.push({
+                id: `ccrt-cons-${Date.now()}-${idx}`,
+                cartonCode: c.serialNo,
+                brand: cp.brand,
+                thickness: cp.thickness,
+                diameter: cp.diameter,
+                coilLengthMeters: c.coilLengthMeters || cp.coilLengthMeters,
+                coilsCount: c.coilsCount || cp.coilsPerCarton,
+                weightKg: c.weightKg,
+                originPalletCode: cp.palletCode,
+                entryDate: getPersianDateString(),
+                location: cp.location,
+                purchaser: cp.purchaser,
+                buyPricePerKg: cp.buyPricePerKg,
+                notes: `باقیمانده از پالت کلاف ${cp.palletCode} پس از برداشت مصرفی واته`,
+              });
+            });
+            if (targetCarton) {
+              const rem = Math.max(0, Math.round((targetCarton.weightKg - deductW) * 100) / 100);
+              if (rem > 0.05) {
+                updatedLoose.push({
+                  id: `los-cons-${Date.now()}`,
+                  code: `LSE-${targetCarton.serialNo}`,
+                  brand: cp.brand,
+                  thickness: cp.thickness,
+                  diameter: cp.diameter,
+                  weightKg: rem,
+                  purchaser: cp.purchaser,
+                  buyPricePerKg: cp.buyPricePerKg,
+                  description: `باقیمانده کارتن کلاف ${targetCarton.serialNo} (پالت ${cp.palletCode}) پس از مصرف کارخانه`,
+                  originType: 'opened_coil_carton',
+                  entryDate: getPersianDateString(),
+                  notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
+                });
+              }
+            }
+          } else {
+            const totalW = cp.cartons.reduce((s, c) => s + c.weightKg, 0);
+            const rem = Math.max(0, Math.round((totalW - deductW) * 100) / 100);
+            if (rem > 0.05) {
+              updatedLoose.push({
+                id: `los-cons-${Date.now()}`,
+                code: `LSE-${cp.palletCode}`,
+                brand: cp.brand,
+                thickness: cp.thickness,
+                diameter: cp.diameter,
+                weightKg: rem,
+                purchaser: cp.purchaser,
+                buyPricePerKg: cp.buyPricePerKg,
+                description: `باقیمانده پالت کلاف ${cp.palletCode} پس از مصرف کارخانه`,
+                originType: 'opened_coil_carton',
+                entryDate: getPersianDateString(),
+              });
+            }
+          }
+        }
+      }
+    }
+
     const newConsumable: ConsumableItem = {
       id: `cons-${Date.now()}`,
       code: `CONS-${Math.floor(1000 + Math.random() * 9000)}`,
       brand: itemData.brand,
       thickness: itemData.thickness,
       diameter: itemData.diameter,
-      weightKg: itemData.weightKg,
+      weightKg: deductW,
       purpose: itemData.purpose || 'تولید دستگاه در کارخانه',
       sourceCategory: itemData.sourceCategory,
       sourceCode: itemData.sourceCode,
@@ -2945,24 +3838,46 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'exit',
-      title: `مصرف کارخانه (تولید دستگاه): ${itemData.purpose} (${itemData.weightKg} کیلوگرم)`,
-      category: 'loose',
+      title: `مصرف کارخانه (مصرفی واته): ${newConsumable.purpose} (${deductW} کیلوگرم)`,
+      category: itemData.sourceItem?.category || 'loose',
       itemsCount: 1,
-      totalWeightKg: itemData.weightKg,
+      totalWeightKg: deductW,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `مصرف مس از ${itemData.sourceCategory} (${itemData.sourceCode}) به وزن ${itemData.weightKg} کیلوگرم جهت ${itemData.purpose}`,
+      details: `مصرف مس از ${itemData.sourceCategory} (${itemData.sourceCode}) به وزن ${deductW} کیلوگرم جهت ${newConsumable.purpose}${itemData.sourceItem ? ' (کسر خودکار از موجودی انبار)' : ''}`,
     };
 
     const nextState = {
       ...state,
+      pallets: updatedPallets,
+      reels: updatedReels,
+      coilPallets: updatedCoilPallets,
+      coilCartons: updatedCoilCartons,
+      coils: updatedCoils,
+      branches: updatedBranches,
+      loose: updatedLoose,
       consumables: [newConsumable, ...(state.consumables || [])],
       transactions: [newTx, ...state.transactions],
     };
 
     updatePresentState(nextState);
-    showToast(`مصرف کارخانه (${itemData.weightKg} کیلوگرم) با موفقیت ثبت شد.`, 'success');
+    showToast(
+      `مصرف کارخانه (${deductW} کیلوگرم) ثبت${itemData.sourceItem ? ' و از موجودی انبار کسر' : ''} شد.`,
+      'success'
+    );
+  };
+
+  const deleteConsumable = (consumableId: string) => {
+    const target = (state.consumables || []).find((c) => c.id === consumableId);
+    if (!target) return;
+
+    updatePresentState({
+      ...state,
+      consumables: (state.consumables || []).filter((c) => c.id !== consumableId),
+    });
+
+    showToast(`رکورد مصرفی «${target.purpose}» حذف شد.`, 'info');
   };
 
   const clearAllData = () => {
@@ -2970,6 +3885,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       pallets: [],
       reels: [],
+      coilPallets: [],
+      coilCartons: [],
       coils: [],
       branches: [],
       loose: [],
@@ -3030,11 +3947,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         login,
         logout,
         unpackPallet,
+        unpackCoilPallet,
         unpackReelToLoose,
+        unpackCoilCartonToLoose,
         unpackCoilToLoose,
         unpackBranchToLoose,
         deductFromLooseItem,
         deductFromReelAndMoveToLoose,
+        deductFromCoilCartonAndMoveToLoose,
         deductFromCoilAndMoveToLoose,
         deductFromBranchAndMoveToLoose,
         addStockEntry,
@@ -3061,6 +3981,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         deleteConsignment,
         clearAllData,
         recordConsumableConsumption,
+        deleteConsumable,
         selectedItems,
         toggleSelectItem,
         clearSelectedItems,

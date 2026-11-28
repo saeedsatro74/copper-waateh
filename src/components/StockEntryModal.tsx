@@ -15,8 +15,9 @@ import {
   Coins,
   Trash2,
   Plus,
-  AlertCircle,
-  Loader2,
+  Minus,
+  Box,
+  Archive,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 import {
@@ -25,6 +26,7 @@ import {
   Diameter,
   Category,
   ReelItem,
+  CoilCartonSubItem,
   THICKNESS_OPTIONS,
   DIAMETER_OPTIONS,
 } from '../types';
@@ -68,6 +70,12 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
   // Pallet specific state: weights of dynamic reels
   const [reelWeights, setReelWeights] = useState<(number | '')[]>([150, 148, 152, 145, 149]);
 
+  // Coil Pallet & Coil Carton specific states
+  const [cartonWeights, setCartonWeights] = useState<(number | '')[]>([24, 24, 24, 24, 24]);
+  const [coilsPerCarton, setCoilsPerCarton] = useState<number>(3);
+  const [cartonCoilLength, setCartonCoilLength] = useState<number>(50);
+  const [bulkCartonWeight, setBulkCartonWeight] = useState<number>(24);
+
   // Standalone item weight/count/length
   const [weightKg, setWeightKg] = useState<number>(initialData?.weightKg || 150);
   const [branchCount, setBranchCount] = useState<number>(20);
@@ -88,6 +96,8 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
   const currentTotalWeight: number =
     category === 'pallet'
       ? reelWeights.filter((w) => Number(w) > 0).reduce<number>((a, b) => a + Number(b), 0)
+      : category === 'coil_pallet'
+      ? cartonWeights.filter((w) => Number(w) > 0).reduce<number>((a, b) => a + Number(b), 0)
       : Number(weightKg) || 0;
 
   const calculatedTotalPrice = Math.round(currentTotalWeight * (Number(pricePerKg) || 0));
@@ -102,10 +112,18 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
     }
   };
 
+  const handleEstimateCoilCartonWeight = (meters: number, coilsCnt: number) => {
+    const wPerM = estimateCopperWeightPerMeter(diameter, thickness);
+    const estimatedTotal = Math.round(wPerM * meters * coilsCnt * 100) / 100;
+    if (estimatedTotal > 0) {
+      setWeightKg(estimatedTotal);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    let entryData: any = {
+    const entryData: Record<string, any> = {
       brand,
       thickness,
       diameter,
@@ -122,10 +140,29 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
         weightKg: Number(w),
       }));
       entryData.reels = reels;
+    } else if (category === 'coil_pallet') {
+      const validWeights = cartonWeights.filter((w) => Number(w) > 0);
+      const safeCoilsPerCarton = Math.max(1, Number(coilsPerCarton) || 1);
+      const safeCoilLen = Math.max(1, Number(cartonCoilLength) || 50);
+      const cartons: CoilCartonSubItem[] = validWeights.map((w, idx) => ({
+        id: `ccrt-${Date.now()}-${idx}`,
+        serialNo: `C-${brand.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+        coilsCount: safeCoilsPerCarton,
+        coilLengthMeters: safeCoilLen,
+        weightKg: Number(w),
+      }));
+      entryData.cartons = cartons;
+      entryData.coilLengthMeters = safeCoilLen;
+      entryData.coilsPerCarton = safeCoilsPerCarton;
+    } else if (category === 'coil_carton') {
+      entryData.coilLengthMeters = Math.max(1, Number(cartonCoilLength) || 50);
+      entryData.coilsCount = Math.max(1, Number(coilsPerCarton) || 3);
+      entryData.weightKg = weightKg;
     } else if (category === 'reel') {
       entryData.weightKg = weightKg;
     } else if (category === 'coil') {
       entryData.weightKg = weightKg;
+      entryData.lengthMeters = lengthMeters;
     } else if (category === 'branch') {
       entryData.count = branchCount;
       entryData.lengthMeters = lengthMeters;
@@ -170,69 +207,100 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
             <label className="block text-xs font-bold text-slate-700 mb-2">
               نوع کالای ورودی:
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setCategory('pallet')}
-                className={`flex flex-col items-center justify-center p-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   category === 'pallet'
                     ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Package className="w-5 h-5 mb-1 text-amber-700" />
-                <span>پالت کامل</span>
+                <Package className="w-4 h-4 mb-1 text-amber-700" />
+                <span>پالت قرقره</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCategory('reel')}
-                className={`flex flex-col items-center justify-center p-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   category === 'reel'
                     ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Layers className="w-5 h-5 mb-1 text-amber-700" />
+                <Layers className="w-4 h-4 mb-1 text-amber-700" />
                 <span>قرقره تکی</span>
               </button>
 
               <button
                 type="button"
+                onClick={() => {
+                  setCategory('coil_pallet');
+                }}
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                  category === 'coil_pallet'
+                    ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Archive className="w-4 h-4 mb-1 text-amber-700" />
+                <span>پالت کلاف</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCategory('coil_carton');
+                  handleEstimateCoilCartonWeight(cartonCoilLength, coilsPerCarton);
+                }}
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                  category === 'coil_carton'
+                    ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Box className="w-4 h-4 mb-1 text-amber-700" />
+                <span>کارتن کلاف</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setCategory('coil')}
-                className={`flex flex-col items-center justify-center p-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   category === 'coil'
                     ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <CircleDot className="w-5 h-5 mb-1 text-amber-700" />
-                <span>کلاف</span>
+                <CircleDot className="w-4 h-4 mb-1 text-amber-700" />
+                <span>کلاف تکی</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCategory('branch')}
-                className={`flex flex-col items-center justify-center p-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   category === 'branch'
                     ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Ruler className="w-5 h-5 mb-1 text-amber-700" />
+                <Ruler className="w-4 h-4 mb-1 text-amber-700" />
                 <span>شاخه</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setCategory('loose')}
-                className={`flex flex-col items-center justify-center p-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                className={`flex flex-col items-center justify-center p-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer col-span-2 sm:col-span-2 ${
                   category === 'loose'
                     ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20'
                     : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Scissors className="w-5 h-5 mb-1 text-amber-700" />
+                <Scissors className="w-4 h-4 mb-1 text-amber-700" />
                 <span>خورده‌فروشی</span>
               </button>
             </div>
@@ -373,8 +441,303 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
             </div>
           )}
 
+          {/* COIL PALLET SPECIFIC INPUTS */}
+          {category === 'coil_pallet' && (
+            <div className="bg-amber-50/50 p-4 rounded-2xl border border-amber-200 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-amber-900 mb-1.5">
+                    متراژ هر کلاف (متر):
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {[5, 15, 30, 50, 100].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setCartonCoilLength(m)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          cartonCoilLength === m
+                            ? 'bg-amber-600 text-white border-amber-700'
+                            : 'bg-white border-amber-200 text-slate-700 hover:bg-amber-100/50'
+                        }`}
+                      >
+                        {formatPersianNumber(m)}m
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min="1"
+                      value={cartonCoilLength}
+                      onChange={(e) => setCartonCoilLength(Math.max(1, Number(e.target.value)))}
+                      className="w-16 px-2 py-1 bg-white rounded-lg border border-amber-300 text-xs font-bold text-center text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-amber-900 mb-1.5">
+                    تعداد کلاف داخل هر کارتن:
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCoilsPerCarton((c) => Math.max(1, c - 1))}
+                      className="w-8 h-8 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      value={coilsPerCarton}
+                      onChange={(e) => setCoilsPerCarton(Math.max(1, Number(e.target.value)))}
+                      className="w-20 p-1.5 bg-white rounded-lg border border-amber-300 text-center text-xs font-black text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCoilsPerCarton((c) => c + 1)}
+                      className="w-8 h-8 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/60">
+                <span className="font-bold text-xs text-amber-900">
+                  کارتن‌های پالت کلاف ({formatPersianNumber(cartonWeights.length)} کارتن):
+                </span>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-amber-200">
+                    <span className="text-[10px] text-slate-600 font-bold">وزن یکسان:</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.5"
+                      value={bulkCartonWeight}
+                      onChange={(e) => setBulkCartonWeight(Number(e.target.value))}
+                      className="w-14 text-xs font-bold text-slate-900 text-center bg-slate-50 rounded border border-slate-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bulkCartonWeight > 0) {
+                          setCartonWeights(cartonWeights.map(() => bulkCartonWeight));
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-bold cursor-pointer"
+                    >
+                      اعمال به همه
+                    </button>
+                  </div>
+
+                  <div className="flex items-center space-x-1.5 space-x-reverse">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (cartonWeights.length > 1) {
+                          setCartonWeights(cartonWeights.slice(0, -1));
+                        }
+                      }}
+                      className="w-7 h-7 flex items-center justify-center rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-sm cursor-pointer"
+                      title="حذف کارتن آخر"
+                    >
+                      -
+                    </button>
+                    <span className="text-xs font-bold text-amber-950 bg-amber-200/60 px-2.5 py-1 rounded-lg">
+                      {formatPersianNumber(cartonWeights.length)} کارتن
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCartonWeights([...cartonWeights, bulkCartonWeight || 24])}
+                      className="w-7 h-7 flex items-center justify-center rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm cursor-pointer"
+                      title="افزودن کارتن جدید"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {cartonWeights.map((w, idx) => {
+                  const perCoil = Number(w) > 0 && coilsPerCarton > 0
+                    ? Math.round((Number(w) / coilsPerCarton) * 100) / 100
+                    : 0;
+                  return (
+                    <div key={idx} className="relative group">
+                      <label className="block text-[10px] font-bold text-amber-800 mb-1">
+                        کارتن {formatPersianNumber(idx + 1)} (kg):
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={w}
+                          placeholder="0"
+                          onChange={(e) => {
+                            const newW = [...cartonWeights];
+                            const val = e.target.value;
+                            newW[idx] = val === '' ? '' : Number(val);
+                            setCartonWeights(newW);
+                          }}
+                          className="w-full p-2 bg-white rounded-lg border border-amber-300 text-xs font-bold text-slate-900"
+                        />
+                        {cartonWeights.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setCartonWeights(cartonWeights.filter((_, i) => i !== idx))}
+                            className="absolute -top-1 -left-1 hidden group-hover:flex w-4 h-4 bg-red-100 hover:bg-red-200 text-red-600 rounded-full items-center justify-center text-[10px] cursor-pointer"
+                            title="حذف این کارتن"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                      <span className="text-[9px] text-slate-500 block mt-0.5">
+                        هر کلاف: {formatKg(perCoil)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap justify-between items-center gap-2 text-xs font-black text-amber-800 pt-1 border-t border-amber-200/50">
+                <span className="text-amber-700 font-semibold">
+                  مجموع: {formatPersianNumber(cartonWeights.filter((w) => Number(w) > 0).length)} کارتن (
+                  {formatPersianNumber(
+                    cartonWeights.filter((w) => Number(w) > 0).length * Math.max(1, coilsPerCarton)
+                  )}{' '}
+                  کلاف {formatPersianNumber(cartonCoilLength)} متری)
+                </span>
+                <span>وزن کل پالت: {formatKg(currentTotalWeight)}</span>
+              </div>
+            </div>
+          )}
+
+          {/* COIL CARTON SPECIFIC INPUTS */}
+          {category === 'coil_carton' && (
+            <div className="bg-amber-50/50 p-4 rounded-2xl border border-amber-200 space-y-3">
+              <div className="space-y-2 pb-2 border-b border-amber-200/60">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-amber-900">
+                    متراژ هر کلاف داخل کارتن (متر):
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleEstimateCoilCartonWeight(cartonCoilLength, coilsPerCarton)}
+                    className="text-[10px] px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold cursor-pointer"
+                  >
+                    محاسبه تخمینی وزن کارتن
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {[5, 15, 30, 50, 100].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setCartonCoilLength(m);
+                        handleEstimateCoilCartonWeight(m, coilsPerCarton);
+                      }}
+                      className={`p-2 rounded-xl text-xs font-bold transition-all border text-center cursor-pointer ${
+                        cartonCoilLength === m
+                          ? 'bg-amber-600 text-white border-amber-700'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'
+                      }`}
+                    >
+                      {formatPersianNumber(m)} متری
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min="1"
+                    value={cartonCoilLength}
+                    onChange={(e) => {
+                      const val = Math.max(1, Number(e.target.value));
+                      setCartonCoilLength(val);
+                      handleEstimateCoilCartonWeight(val, coilsPerCarton);
+                    }}
+                    className="w-full p-2 bg-white rounded-xl border border-slate-300 text-xs font-bold text-slate-900 text-center"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    تعداد کلاف داخل کارتن:
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = Math.max(1, coilsPerCarton - 1);
+                        setCoilsPerCarton(next);
+                        handleEstimateCoilCartonWeight(cartonCoilLength, next);
+                      }}
+                      className="w-9 h-9 rounded-xl bg-white border border-amber-300 text-amber-900 font-bold flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={coilsPerCarton}
+                      onChange={(e) => {
+                        const next = Math.max(1, Number(e.target.value));
+                        setCoilsPerCarton(next);
+                        handleEstimateCoilCartonWeight(cartonCoilLength, next);
+                      }}
+                      className="w-full p-2 bg-white rounded-xl border border-slate-200 text-xs font-black text-center text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = coilsPerCarton + 1;
+                        setCoilsPerCarton(next);
+                        handleEstimateCoilCartonWeight(cartonCoilLength, next);
+                      }}
+                      className="w-9 h-9 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    وزن کارتن (kg):
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.1"
+                    required
+                    value={weightKg}
+                    onChange={(e) => setWeightKg(Number(e.target.value))}
+                    className="w-full p-2.5 bg-white rounded-xl border border-amber-300 text-xs font-black text-amber-900"
+                  />
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-white border border-amber-300 text-center">
+                  <span className="text-[10px] text-slate-500 block font-bold">
+                    وزن هر کلاف (وزن کارتن ÷ {formatPersianNumber(coilsPerCarton)})
+                  </span>
+                  <span className="text-sm font-black text-amber-800">
+                    {formatKg(Math.round((weightKg / Math.max(1, coilsPerCarton)) * 100) / 100)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* NON-PALLET WEIGHT & QUANTITY INPUTS */}
-          {category !== 'pallet' && (
+          {category !== 'pallet' && category !== 'coil_pallet' && category !== 'coil_carton' && (
             <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
               {/* COIL LENGTH SPECIFIC SELECTION */}
               {category === 'coil' && (

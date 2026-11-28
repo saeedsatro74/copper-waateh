@@ -118,6 +118,14 @@ export const PartnerPanelsView: React.FC<PartnerPanelsViewProps> = ({ onViewInvo
     state.reels.forEach((r) => {
       if (isMatch(r.purchaser)) stockCopperKg += r.weightKg;
     });
+    (state.coilPallets || []).forEach((cp) => {
+      if (isMatch(cp.purchaser)) {
+        stockCopperKg += (cp.cartons || []).reduce((s, c) => s + c.weightKg, 0);
+      }
+    });
+    (state.coilCartons || []).forEach((cc) => {
+      if (isMatch(cc.purchaser)) stockCopperKg += cc.weightKg;
+    });
     state.coils.forEach((c) => {
       if (isMatch(c.purchaser)) stockCopperKg += c.weightKg;
     });

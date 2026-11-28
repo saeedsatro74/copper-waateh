@@ -20,13 +20,18 @@ import {
   Calculator,
   Trash2,
   Loader2,
+  Box,
+  Archive,
+  Wrench,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 import { PalletCard } from './PalletCard';
+import { CoilPalletCard } from './CoilPalletCard';
 import { TransferToConsignmentModal } from './TransferToConsignmentModal';
 import { Handshake } from 'lucide-react';
 import { DeductLooseModal } from './DeductLooseModal';
 import { DeductReelModal } from './DeductReelModal';
+import { DeductCoilCartonModal } from './DeductCoilCartonModal';
 import { DeductCoilModal } from './DeductCoilModal';
 import { DeductBranchModal } from './DeductBranchModal';
 import { ConsignmentsView } from './ConsignmentsView';
@@ -39,13 +44,12 @@ import {
   SelectedItemForAction,
   LooseItem,
   StandaloneReelItem,
+  CoilCartonItem,
   CoilItem,
   BranchItem,
   Invoice,
   THICKNESS_OPTIONS,
   DIAMETER_OPTIONS,
-  ThicknessUnitMode,
-  DiameterUnitMode,
 } from '../types';
 import { formatKg, formatPersianNumber } from '../utils/persian';
 import { formatThickness, formatDiameter } from '../utils/copper';
@@ -60,20 +64,22 @@ interface InventoryViewProps {
 export const InventoryView: React.FC<InventoryViewProps> = ({
   onOpenStockEntryModal,
   onOpenInvoiceModal,
-  onOpenCalculatorModal,
   onViewInvoice,
 }) => {
   const {
     state,
     currentUser,
     unpackReelToLoose,
+    unpackCoilCartonToLoose,
     unpackCoilToLoose,
     unpackBranchToLoose,
     deductFromLooseItem,
     deductFromReelAndMoveToLoose,
+    deductFromCoilCartonAndMoveToLoose,
     deductFromCoilAndMoveToLoose,
     deductFromBranchAndMoveToLoose,
     deleteInventoryItem,
+    deleteConsumable,
     selectedItems,
     toggleSelectItem,
     clearSelectedItems,
@@ -91,6 +97,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [deductLooseModalOpen, setDeductLooseModalOpen] = useState<boolean>(false);
   const [selectedReelItem, setSelectedReelItem] = useState<StandaloneReelItem | null>(null);
   const [deductReelModalOpen, setDeductReelModalOpen] = useState<boolean>(false);
+  const [selectedCoilCartonItem, setSelectedCoilCartonItem] = useState<CoilCartonItem | null>(null);
+  const [deductCoilCartonModalOpen, setDeductCoilCartonModalOpen] = useState<boolean>(false);
   const [selectedCoilItem, setSelectedCoilItem] = useState<CoilItem | null>(null);
   const [deductCoilModalOpen, setDeductCoilModalOpen] = useState<boolean>(false);
   const [selectedBranchItem, setSelectedBranchItem] = useState<BranchItem | null>(null);
@@ -119,18 +127,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   // Specs options
   const brands: Brand[] = state.warehouseProfile.brands || ['باهنر', 'قائم', 'استریا', 'بابک'];
 
+  const coilPalletsList = state.coilPallets || [];
+  const coilCartonsList = state.coilCartons || [];
+
   // Total warehouse weight summary
   const palletsWeight = state.pallets.reduce(
     (acc, p) => acc + p.reels.reduce((rAcc, r) => rAcc + r.weightKg, 0),
     0
   );
   const reelsWeight = state.reels.reduce((acc, r) => acc + r.weightKg, 0);
+  const coilPalletsWeight = coilPalletsList.reduce(
+    (acc, cp) => acc + (cp.cartons || []).reduce((cAcc, c) => cAcc + c.weightKg, 0),
+    0
+  );
+  const coilCartonsWeight = coilCartonsList.reduce((acc, c) => acc + c.weightKg, 0);
   const coilsWeight = state.coils.reduce((acc, c) => acc + c.weightKg, 0);
   const branchesWeight = state.branches.reduce((acc, b) => acc + b.totalWeightKg, 0);
   const looseWeight = state.loose.reduce((acc, l) => acc + l.weightKg, 0);
+  const consumablesWeight = (state.consumables || []).reduce((acc, c) => acc + c.weightKg, 0);
 
   const grandTotalWeight =
-    palletsWeight + reelsWeight + coilsWeight + branchesWeight + looseWeight;
+    palletsWeight +
+    reelsWeight +
+    coilPalletsWeight +
+    coilCartonsWeight +
+    coilsWeight +
+    branchesWeight +
+    looseWeight;
 
   // Generic spec matcher
   const matchesFilter = (itemBrand: string, itemThickness: string, itemDiameter: string, text: string) => {
@@ -166,6 +189,24 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       r.thickness,
       r.diameter,
       `${r.reelCode} ${r.brand} ${r.notes || ''}`
+    )
+  );
+
+  const filteredCoilPallets = coilPalletsList.filter((cp) =>
+    matchesFilter(
+      cp.brand,
+      cp.thickness,
+      cp.diameter,
+      `${cp.palletCode} ${cp.brand} ${cp.notes || ''}`
+    )
+  );
+
+  const filteredCoilCartons = coilCartonsList.filter((cc) =>
+    matchesFilter(
+      cc.brand,
+      cc.thickness,
+      cc.diameter,
+      `${cc.cartonCode} ${cc.brand} ${cc.notes || ''}`
     )
   );
 
@@ -209,7 +250,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     diameter: Diameter,
     weightKg: number,
     purchaser?: string,
-    buyPricePerKg?: number
+    buyPricePerKg?: number,
+    extra?: { coilsCount?: number; coilLengthMeters?: number; palletCode?: string; serialNo?: string }
   ) => {
     const item: SelectedItemForAction = {
       id,
@@ -221,6 +263,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       purchaser,
       buyPricePerKg,
       description,
+      ...extra,
     };
     toggleSelectItem(item);
   };
@@ -228,22 +271,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   return (
     <div className="space-y-3 sm:space-y-6 pb-12">
       {/* Overview Stat Cards */}
-      <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 sm:gap-3">
-        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 sm:gap-2.5">
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">موجودی کل</span>
           <div className="mt-1 sm:mt-2">
-            <span className="text-xs sm:text-base font-black text-amber-700 block truncate">
+            <span className="text-xs sm:text-sm font-black text-amber-700 block truncate">
               {formatKg(grandTotalWeight)}
             </span>
             <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400">تمام دسته‌ها</span>
           </div>
         </div>
 
-        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
-          <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">پالت‌ها</span>
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+          <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">پالت قرقره</span>
           <div className="mt-1 sm:mt-2">
-            <span className="text-xs sm:text-base font-bold text-slate-900 block truncate">
-              {state.pallets.length} پالت
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(state.pallets.length)} پالت
             </span>
             <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
               {formatKg(palletsWeight)}
@@ -251,11 +294,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">قرقره‌ها</span>
           <div className="mt-1 sm:mt-2">
-            <span className="text-xs sm:text-base font-bold text-slate-900 block truncate">
-              {state.reels.length} عدد
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(state.reels.length)} عدد
             </span>
             <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
               {formatKg(reelsWeight)}
@@ -263,11 +306,35 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+          <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">پالت کلاف</span>
+          <div className="mt-1 sm:mt-2">
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(coilPalletsList.length)} پالت
+            </span>
+            <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
+              {formatKg(coilPalletsWeight)}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+          <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">کارتن کلاف</span>
+          <div className="mt-1 sm:mt-2">
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(coilCartonsList.length)} کارتن
+            </span>
+            <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
+              {formatKg(coilCartonsWeight)}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">کلاف‌ها</span>
           <div className="mt-1 sm:mt-2">
-            <span className="text-xs sm:text-base font-bold text-slate-900 block truncate">
-              {state.coils.length} کلاف
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(state.coils.length)} کلاف
             </span>
             <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
               {formatKg(coilsWeight)}
@@ -275,11 +342,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">شاخه‌ها</span>
           <div className="mt-1 sm:mt-2">
-            <span className="text-xs sm:text-base font-bold text-slate-900 block truncate">
-              {state.branches.reduce((acc, b) => acc + b.count, 0)} شاخه
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(state.branches.reduce((acc, b) => acc + b.count, 0))} شاخه
             </span>
             <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
               {formatKg(branchesWeight)}
@@ -287,11 +354,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white p-2 sm:p-3.5 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
+        <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-[10px] sm:text-xs font-bold text-slate-500 truncate">خورده‌فروشی</span>
           <div className="mt-1 sm:mt-2">
-            <span className="text-xs sm:text-base font-bold text-slate-900 block truncate">
-              {state.loose.length} مورد
+            <span className="text-xs sm:text-sm font-bold text-slate-900 block truncate">
+              {formatPersianNumber(state.loose.length)} مورد
             </span>
             <span className="text-[9px] sm:text-[10px] font-semibold text-amber-700 block truncate">
               {formatKg(looseWeight)}
@@ -475,101 +542,125 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       <div className="flex space-x-1.5 space-x-reverse overflow-x-auto border-b border-slate-200 pb-1 scrollbar-none">
         <button
           onClick={() => setActiveCategory('pallet')}
-          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeCategory === 'pallet'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
           <Package className="w-3.5 h-3.5" />
-          <span>پالت‌ها ({state.pallets.length})</span>
+          <span>پالت قرقره ({formatPersianNumber(state.pallets.length)})</span>
         </button>
 
         <button
           onClick={() => setActiveCategory('reel')}
-          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeCategory === 'reel'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
           <Layers className="w-3.5 h-3.5" />
-          <span>قرقره‌ها ({state.reels.length})</span>
+          <span>قرقره‌ها ({formatPersianNumber(state.reels.length)})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveCategory('coil_pallet')}
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            activeCategory === 'coil_pallet'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Archive className="w-3.5 h-3.5" />
+          <span>پالت کلاف ({formatPersianNumber(coilPalletsList.length)})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveCategory('coil_carton')}
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            activeCategory === 'coil_carton'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Box className="w-3.5 h-3.5" />
+          <span>کارتن کلاف ({formatPersianNumber(coilCartonsList.length)})</span>
         </button>
 
         <button
           onClick={() => setActiveCategory('coil')}
-          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeCategory === 'coil'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
           <CircleDot className="w-3.5 h-3.5" />
-          <span>کلاف‌ها ({state.coils.length})</span>
+          <span>کلاف‌ها ({formatPersianNumber(state.coils.length)})</span>
         </button>
 
         <button
           onClick={() => setActiveCategory('branch')}
-          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeCategory === 'branch'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
           <Ruler className="w-3.5 h-3.5" />
-          <span>شاخه‌ها ({state.branches.length})</span>
+          <span>شاخه‌ها ({formatPersianNumber(state.branches.length)})</span>
         </button>
 
         <button
           onClick={() => setActiveCategory('loose')}
-          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeCategory === 'loose'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
           <Scissors className="w-3.5 h-3.5" />
-          <span>خورده‌فروشی ({state.loose.length})</span>
+          <span>خورده‌فروشی ({formatPersianNumber(state.loose.length)})</span>
         </button>
 
         {!isSeller && (
           <button
             onClick={() => setActiveCategory('consignment')}
-            className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeCategory === 'consignment'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
             }`}
           >
             <Handshake className="w-3.5 h-3.5" />
-            <span>امانی‌ها ({(state.consignments || []).length})</span>
+            <span>امانی‌ها ({formatPersianNumber((state.consignments || []).length)})</span>
           </button>
         )}
 
         <button
           onClick={() => setActiveCategory('consumable')}
-          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             activeCategory === 'consumable'
               ? 'bg-amber-600 text-white shadow-xs'
               : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
           }`}
         >
-          <Scissors className="w-3.5 h-3.5" />
-          <span>مصرفی واته ({(state.consumables || []).length})</span>
+          <Wrench className="w-3.5 h-3.5" />
+          <span>مصرفی واته ({formatPersianNumber((state.consumables || []).length)})</span>
         </button>
       </div>
 
       {/* Category Content Panels */}
       <div>
-        {/* PALLETS TAB */}
+        {/* PALLETS TAB (پالت قرقره) */}
         {activeCategory === 'pallet' && (
           <div>
             {filteredPallets.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
                 <Package className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <p className="font-bold text-sm">هیچ پالتی با این مشخصات در انبار یافت نشد.</p>
-                <p className="text-xs text-slate-400 mt-1">فیلترها را تغییر دهید یا پالت جدید ثبت کنید.</p>
+                <p className="font-bold text-sm">هیچ پالت قرقره‌ای با این مشخصات در انبار یافت نشد.</p>
+                <p className="text-xs text-slate-400 mt-1">فیلترها را تغییر دهید یا پالت قرقره جدید ثبت کنید.</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -580,6 +671,189 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     onOpenInvoiceModal={onOpenInvoiceModal}
                   />
                 ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* COIL PALLETS TAB (پالت کلاف) */}
+        {activeCategory === 'coil_pallet' && (
+          <div>
+            {filteredCoilPallets.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
+                <Archive className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <p className="font-bold text-sm">هیچ پالت کلافی با این مشخصات در انبار یافت نشد.</p>
+                <p className="text-xs text-slate-400 mt-1">از دکمه ثبت ورودی جدید برای ثبت پالت کلاف استفاده کنید.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                {filteredCoilPallets.map((cp) => (
+                  <CoilPalletCard
+                    key={cp.id}
+                    coilPallet={cp}
+                    onOpenInvoiceModal={onOpenInvoiceModal}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* COIL CARTONS TAB (کارتن کلاف) */}
+        {activeCategory === 'coil_carton' && (
+          <div>
+            {filteredCoilCartons.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
+                <Box className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <p className="font-bold text-sm">هیچ کارتن کلافی در این بخش موجود نیست.</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  با باز کردن پالت‌های کلاف یا ثبت مستقیم کارتن کلاف، موجودی آن در اینجا نمایش داده می‌شود.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                {filteredCoilCartons.map((carton) => {
+                  const selected = isSelected(carton.id);
+                  const safeCoilsCount = carton.coilsCount || 1;
+                  const perCoilWeight = Math.round((carton.weightKg / safeCoilsCount) * 100) / 100;
+
+                  return (
+                    <div
+                      key={carton.id}
+                      className={`bg-white rounded-xl border transition-all duration-200 p-3 shadow-xs flex flex-col justify-between ${
+                        selected
+                          ? 'border-amber-400 ring-2 ring-amber-400/30 bg-amber-50/20'
+                          : 'border-slate-200 hover:shadow-md'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
+                          <div className="flex items-center space-x-1.5 space-x-reverse min-w-0">
+                            <button
+                              onClick={() =>
+                                toggleSimpleItem(
+                                  carton.id,
+                                  'coil_carton',
+                                  `کارتن کلاف ${carton.cartonCode} (${formatPersianNumber(carton.coilsCount)} کلاف ${formatPersianNumber(carton.coilLengthMeters)} متری)`,
+                                  carton.brand,
+                                  carton.thickness,
+                                  carton.diameter,
+                                  carton.weightKg,
+                                  carton.purchaser,
+                                  carton.buyPricePerKg,
+                                  {
+                                    coilsCount: carton.coilsCount,
+                                    coilLengthMeters: carton.coilLengthMeters,
+                                    serialNo: carton.cartonCode,
+                                    palletCode: carton.originPalletCode,
+                                  }
+                                )
+                              }
+                              className="text-amber-600 focus:outline-hidden cursor-pointer"
+                            >
+                              {selected ? (
+                                <CheckSquare className="w-4 h-4 text-amber-600" />
+                              ) : (
+                                <Square className="w-4 h-4 text-slate-300" />
+                              )}
+                            </button>
+                            <span className="font-bold text-xs sm:text-sm text-slate-900 truncate">
+                              {carton.cartonCode}
+                            </span>
+                          </div>
+                          <div className="flex items-center space-x-1 space-x-reverse shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[9px] sm:text-[10px]">
+                              {carton.brand}
+                            </span>
+                            {!isSeller && (
+                              <button
+                                onClick={() => {
+                                  setItemToDelete({
+                                    category: 'coil_carton',
+                                    id: carton.id,
+                                    title: `کارتن کلاف ${carton.cartonCode}`,
+                                  });
+                                }}
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="حذف کارتن کلاف"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1 text-center text-[11px] bg-slate-50 p-2 rounded-lg mb-2">
+                          <div>
+                            <span className="text-slate-400 block text-[9px]">ضخامت</span>
+                            <span className="font-bold text-slate-800 text-[10px] sm:text-xs truncate block">
+                              {formatThickness(carton.thickness, unitSettings?.thicknessUnit)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[9px]">قطر بدنه</span>
+                            <span className="font-bold text-slate-800 text-[10px] sm:text-xs truncate block">
+                              {formatDiameter(carton.diameter, unitSettings?.diameterUnit)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[9px]">متراژ هر کلاف</span>
+                            <span className="font-bold text-slate-800 text-[10px] sm:text-xs block">
+                              {formatPersianNumber(carton.coilLengthMeters)} متر
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[9px]">تعداد کلاف</span>
+                            <span className="font-bold text-slate-800 text-[10px] sm:text-xs block">
+                              {formatPersianNumber(carton.coilsCount)} کلاف
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[9px]">وزن کارتن</span>
+                            <span className="font-bold text-slate-900 text-[10px] sm:text-xs block">
+                              {formatKg(carton.weightKg)}
+                            </span>
+                          </div>
+                          <div className="bg-amber-100/70 rounded-md px-1 py-0.5">
+                            <span className="text-amber-800 block text-[9px] font-bold">وزن هر کلاف</span>
+                            <span className="font-black text-amber-950 text-[10px] sm:text-xs block">
+                              {formatKg(perCoilWeight)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {carton.originPalletCode && (
+                          <p className="text-[10px] text-slate-400 mb-1.5">
+                            مبدأ: پالت کلاف {carton.originPalletCode}
+                          </p>
+                        )}
+                      </div>
+
+                      {!isSeller && (
+                        <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => {
+                              setSelectedCoilCartonItem(carton);
+                              setDeductCoilCartonModalOpen(true);
+                            }}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
+                          >
+                            <Scissors className="w-3 h-3" />
+                            <span>برداشت جزئی</span>
+                          </button>
+
+                          <button
+                            onClick={() => unpackCoilCartonToLoose(carton.id)}
+                            className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3 h-3 text-amber-700" />
+                            <span>تبدیل به خرده</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1087,15 +1361,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         {/* CONSUMABLES TAB (مصرفی واته / مصرف کارخانه) */}
         {activeCategory === 'consumable' && (
           <div className="space-y-4">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between shadow-xs">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div>
-                <h3 className="font-black text-sm text-slate-900">مصرفی واته (تولید دستگاه در کارخانه)</h3>
-                <p className="text-xs text-slate-500 mt-0.5">ثبت و مدیریت متریال مصرف‌شده از قرقره، کلاف، شاخه یا بار خورده برای تولید دستگاه</p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-black text-sm text-slate-900">مصرفی واته (تولید دستگاه در کارخانه)</h3>
+                  <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900 font-black text-xs">
+                    مجموع مصرفی: {formatKg(Math.round(consumablesWeight * 100) / 100)}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  انتخاب و کسر مستقیم متریال از قرقره، کارتن کلاف، کلاف، شاخه یا خورده‌فروشی برای تولید دستگاه در کارخانه
+                </p>
               </div>
               {!isSeller && (
                 <button
                   onClick={() => setRecordConsumableModalOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5 shrink-0"
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span>ثبت مصرفی جدید</span>
@@ -1111,11 +1392,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {state.consumables.map((c) => (
                   <div key={c.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-xs">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <span className="font-black text-xs text-slate-900">{c.purpose}</span>
-                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
-                        برند {c.brand}
-                      </span>
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2 gap-2">
+                      <span className="font-black text-xs text-slate-900 truncate">{c.purpose}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                          برند {c.brand}
+                        </span>
+                        {!isSeller && (
+                          <button
+                            onClick={() => deleteConsumable(c.id)}
+                            className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            title="حذف رکورد مصرفی"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl">
@@ -1129,7 +1421,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </div>
                       <div>
                         <span className="text-slate-400 block text-[10px]">ضخامت / سایز:</span>
-                        <span className="font-bold text-slate-700">{c.thickness}mm / {c.diameter}</span>
+                        <span className="font-bold text-slate-700">
+                          {formatThickness(c.thickness, unitSettings?.thicknessUnit)} / {formatDiameter(c.diameter, unitSettings?.diameterUnit)}
+                        </span>
                       </div>
                       <div>
                         <span className="text-slate-400 block text-[10px]">تاریخ ثبت:</span>
@@ -1180,6 +1474,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onConfirm={(deductKg, notes) => {
           if (selectedReelItem) {
             deductFromReelAndMoveToLoose(selectedReelItem.id, deductKg, notes);
+          }
+        }}
+      />
+
+      <DeductCoilCartonModal
+        carton={selectedCoilCartonItem}
+        isOpen={deductCoilCartonModalOpen}
+        onClose={() => {
+          setDeductCoilCartonModalOpen(false);
+          setSelectedCoilCartonItem(null);
+        }}
+        onConfirm={(deductKg, notes, deductCoilsCount, keepInCarton) => {
+          if (selectedCoilCartonItem) {
+            deductFromCoilCartonAndMoveToLoose(
+              selectedCoilCartonItem.id,
+              deductKg,
+              notes,
+              deductCoilsCount,
+              keepInCarton
+            );
           }
         }}
       />

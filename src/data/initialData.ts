@@ -73,10 +73,13 @@ export const initialInventoryData: InventoryState = {
   cheques: [],
   pallets: [],
   reels: [],
+  coilPallets: [],
+  coilCartons: [],
   coils: [],
   branches: [],
   loose: [],
   consignments: [],
+  consumables: [],
   transactions: [],
   invoices: [],
 };

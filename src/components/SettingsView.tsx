@@ -185,10 +185,13 @@ export const SettingsView: React.FC = () => {
             if (parsed) {
               parsed.pallets = [];
               parsed.reels = [];
+              parsed.coilPallets = [];
+              parsed.coilCartons = [];
               parsed.coils = [];
               parsed.branches = [];
               parsed.loose = [];
               parsed.consignments = [];
+              parsed.consumables = [];
               parsed.transactions = [];
               parsed.invoices = [];
               parsed.balanceAdjustments = [];
@@ -221,9 +224,18 @@ export const SettingsView: React.FC = () => {
   // Inventory stats calculations for backup
   const totalPallets = state.pallets || [];
   const totalPalletsWeight = totalPallets.reduce((acc, p) => acc + (p.reels || []).reduce((rAcc, r) => rAcc + r.weightKg, 0), 0);
-  
+
   const totalReels = state.reels || [];
   const totalReelsWeight = totalReels.reduce((acc, r) => acc + r.weightKg, 0);
+
+  const totalCoilPallets = state.coilPallets || [];
+  const totalCoilPalletsWeight = totalCoilPallets.reduce(
+    (acc, cp) => acc + (cp.cartons || []).reduce((cAcc, c) => cAcc + c.weightKg, 0),
+    0
+  );
+
+  const totalCoilCartons = state.coilCartons || [];
+  const totalCoilCartonsWeight = totalCoilCartons.reduce((acc, c) => acc + c.weightKg, 0);
 
   const totalCoils = state.coils || [];
   const totalCoilsWeight = totalCoils.reduce((acc, c) => acc + c.weightKg, 0);
@@ -235,8 +247,22 @@ export const SettingsView: React.FC = () => {
   const totalLoose = state.loose || [];
   const totalLooseWeight = totalLoose.reduce((acc, l) => acc + l.weightKg, 0);
 
-  const grandTotalWeight = totalPalletsWeight + totalReelsWeight + totalCoilsWeight + totalBranchesWeight + totalLooseWeight;
-  const grandTotalItems = totalPallets.length + totalReels.length + totalCoils.length + totalBranches.length + totalLoose.length;
+  const grandTotalWeight =
+    totalPalletsWeight +
+    totalReelsWeight +
+    totalCoilPalletsWeight +
+    totalCoilCartonsWeight +
+    totalCoilsWeight +
+    totalBranchesWeight +
+    totalLooseWeight;
+  const grandTotalItems =
+    totalPallets.length +
+    totalReels.length +
+    totalCoilPallets.length +
+    totalCoilCartons.length +
+    totalCoils.length +
+    totalBranches.length +
+    totalLoose.length;
 
   const p1Name = state.warehouseProfile.partnerInfo?.partner1Name || 'شریک اول';
   const p2Name = state.warehouseProfile.partnerInfo?.partner2Name || 'شریک دوم';
@@ -369,7 +395,7 @@ export const SettingsView: React.FC = () => {
     csv += `انبار,${profile.name}\n\n`;
 
     // 1. Pallets
-    csv += '--- ۱. پالت‌های مس ---\n';
+    csv += '--- ۱. پالت‌های قرقره مس ---\n';
     csv += 'کد پالت,کارخانه/برند,سایز,ضخامت (mm),تعداد قرقره,وزن کل (Kg),محل استقرار,وضعیت\n';
     totalPallets.forEach((p) => {
       const pWeight = (p.reels || []).reduce((acc, r) => acc + r.weightKg, 0);
@@ -382,6 +408,24 @@ export const SettingsView: React.FC = () => {
     csv += 'کد قرقره,کارخانه/برند,سایز,ضخامت (mm),وزن (Kg),محل استقرار\n';
     totalReels.forEach((r) => {
       csv += `"${r.reelCode}","${r.brand}","${r.diameter}","${r.thickness}",${r.weightKg},"${r.location || '-'}"\n`;
+    });
+    csv += '\n';
+
+    // 2b. Coil Pallets
+    csv += '--- پالت‌های کلاف مس ---\n';
+    csv += 'کد پالت کلاف,کارخانه/برند,سایز,ضخامت (mm),متراژ کلاف (متر),تعداد کارتن,تعداد کلاف در کارتن,وزن کل (Kg),محل استقرار\n';
+    totalCoilPallets.forEach((cp) => {
+      const cpWeight = (cp.cartons || []).reduce((acc, c) => acc + c.weightKg, 0);
+      csv += `"${cp.palletCode}","${cp.brand}","${cp.diameter}","${cp.thickness}",${cp.coilLengthMeters},${cp.cartons?.length || 0},${cp.coilsPerCarton},${cpWeight},"${cp.location || '-'}"\n`;
+    });
+    csv += '\n';
+
+    // 2c. Coil Cartons
+    csv += '--- کارتن‌های کلاف مس ---\n';
+    csv += 'کد کارتن,کارخانه/برند,سایز,ضخامت (mm),متراژ کلاف (متر),تعداد کلاف,وزن کارتن (Kg),وزن هر کلاف (Kg),محل استقرار\n';
+    totalCoilCartons.forEach((cc) => {
+      const perCoil = Math.round((cc.weightKg / (cc.coilsCount || 1)) * 100) / 100;
+      csv += `"${cc.cartonCode}","${cc.brand}","${cc.diameter}","${cc.thickness}",${cc.coilLengthMeters},${cc.coilsCount},${cc.weightKg},${perCoil},"${cc.location || '-'}"\n`;
     });
     csv += '\n';
 
@@ -1366,14 +1410,18 @@ export const SettingsView: React.FC = () => {
             </div>
 
             {/* Quick KPI Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
               <div className="text-center p-2 bg-white rounded-lg border border-slate-100 shadow-3xs">
                 <span className="text-[9px] text-slate-500 font-bold block mb-1">کل وزن مس انبار (کیلوگرم)</span>
                 <span className="font-black text-sm text-amber-950">{formatKg(grandTotalWeight)}</span>
               </div>
               <div className="text-center p-2 bg-white rounded-lg border border-slate-100 shadow-3xs">
-                <span className="text-[9px] text-slate-500 font-bold block mb-1">پالت‌های مس</span>
+                <span className="text-[9px] text-slate-500 font-bold block mb-1">پالت قرقره</span>
                 <span className="font-bold text-xs text-slate-800">{formatPersianNumber(totalPallets.length)} پالت <span className="text-[9px] text-slate-400">({formatKg(totalPalletsWeight)})</span></span>
+              </div>
+              <div className="text-center p-2 bg-white rounded-lg border border-slate-100 shadow-3xs">
+                <span className="text-[9px] text-slate-500 font-bold block mb-1">پالت کلاف و کارتن</span>
+                <span className="font-bold text-xs text-slate-800">{formatPersianNumber(totalCoilPallets.length)} / {formatPersianNumber(totalCoilCartons.length)} <span className="text-[9px] text-slate-400">({formatKg(totalCoilPalletsWeight + totalCoilCartonsWeight)})</span></span>
               </div>
               <div className="text-center p-2 bg-white rounded-lg border border-slate-100 shadow-3xs">
                 <span className="text-[9px] text-slate-500 font-bold block mb-1">کلاف‌های مس</span>
@@ -1391,9 +1439,9 @@ export const SettingsView: React.FC = () => {
 
             {/* SECTION 1: PALLETS */}
             <div className="space-y-2">
-              <h2 className="font-black text-xs text-amber-900 border-r-4 border-amber-600 pr-2">۱. جدول پالت‌های مس موجود در انبار</h2>
+              <h2 className="font-black text-xs text-amber-900 border-r-4 border-amber-600 pr-2">۱. جدول پالت‌های قرقره مس موجود در انبار</h2>
               {totalPallets.length === 0 ? (
-                <p className="text-[11px] text-slate-400 italic">هیچ پالت مس فعالی در انبار وجود ندارد.</p>
+                <p className="text-[11px] text-slate-400 italic">هیچ پالت قرقره فعالی در انبار وجود ندارد.</p>
               ) : (
                 <table className="w-full text-right text-[10px] border-collapse border border-slate-300">
                   <thead>
@@ -1463,6 +1511,70 @@ export const SettingsView: React.FC = () => {
                 </table>
               )}
             </div>
+
+            {/* SECTION 2b: COIL PALLETS & COIL CARTONS */}
+            {(totalCoilPallets.length > 0 || totalCoilCartons.length > 0) && (
+              <div className="space-y-2">
+                <h2 className="font-black text-xs text-amber-900 border-r-4 border-amber-600 pr-2">جدول پالت کلاف و کارتن کلاف</h2>
+                {totalCoilPallets.length > 0 && (
+                  <table className="w-full text-right text-[10px] border-collapse border border-slate-300">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300 font-bold">
+                        <th className="p-2 border border-slate-300">کد پالت کلاف</th>
+                        <th className="p-2 border border-slate-300">برند</th>
+                        <th className="p-2 border border-slate-300">سایز / ضخامت</th>
+                        <th className="p-2 border border-slate-300">متراژ کلاف</th>
+                        <th className="p-2 border border-slate-300 text-center">تعداد کارتن / کلاف</th>
+                        <th className="p-2 border border-slate-300 text-left">وزن کل (Kg)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {totalCoilPallets.map((cp) => {
+                        const cpWeight = (cp.cartons || []).reduce((acc, c) => acc + c.weightKg, 0);
+                        return (
+                          <tr key={cp.id} className="border-b border-slate-200 hover:bg-slate-50">
+                            <td className="p-2 font-bold border border-slate-300">{cp.palletCode}</td>
+                            <td className="p-2 border border-slate-300">{cp.brand}</td>
+                            <td className="p-2 border border-slate-300">{cp.diameter} / {cp.thickness} mm</td>
+                            <td className="p-2 border border-slate-300">{formatPersianNumber(cp.coilLengthMeters)} متر</td>
+                            <td className="p-2 text-center border border-slate-300">{formatPersianNumber(cp.cartons?.length || 0)} کارتن ({formatPersianNumber(cp.coilsPerCarton)} کلاف)</td>
+                            <td className="p-2 font-bold text-left border border-slate-300">{formatPersianNumber(cpWeight)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+                {totalCoilCartons.length > 0 && (
+                  <table className="w-full text-right text-[10px] border-collapse border border-slate-300">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-300 font-bold">
+                        <th className="p-2 border border-slate-300">کد کارتن کلاف</th>
+                        <th className="p-2 border border-slate-300">برند</th>
+                        <th className="p-2 border border-slate-300">سایز / ضخامت</th>
+                        <th className="p-2 border border-slate-300">متراژ هر کلاف</th>
+                        <th className="p-2 border border-slate-300 text-center">تعداد کلاف</th>
+                        <th className="p-2 border border-slate-300 text-left">وزن هر کلاف (Kg)</th>
+                        <th className="p-2 border border-slate-300 text-left">وزن کارتن (Kg)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {totalCoilCartons.map((cc) => (
+                        <tr key={cc.id} className="border-b border-slate-200 hover:bg-slate-50">
+                          <td className="p-2 font-bold border border-slate-300">{cc.cartonCode}</td>
+                          <td className="p-2 border border-slate-300">{cc.brand}</td>
+                          <td className="p-2 border border-slate-300">{cc.diameter} / {cc.thickness} mm</td>
+                          <td className="p-2 border border-slate-300">{formatPersianNumber(cc.coilLengthMeters)} متر</td>
+                          <td className="p-2 text-center border border-slate-300">{formatPersianNumber(cc.coilsCount)} کلاف</td>
+                          <td className="p-2 text-left border border-slate-300">{formatPersianNumber(Math.round((cc.weightKg / (cc.coilsCount || 1)) * 100) / 100)}</td>
+                          <td className="p-2 font-bold text-left border border-slate-300">{formatPersianNumber(cc.weightKg)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
 
             {/* SECTION 3: COILS */}
             <div className="space-y-2">

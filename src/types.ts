@@ -55,7 +55,7 @@ export const DIAMETER_OPTIONS: DiameterOption[] = [
   { inchFraction: '1-3/8"', mm: '34.92', label: '1-3/8" (۳۴.۹۲ mm)', value: '1-3/8"' },
 ];
 
-export type Category = 'pallet' | 'reel' | 'coil' | 'branch' | 'loose';
+export type Category = 'pallet' | 'reel' | 'coil_pallet' | 'coil_carton' | 'coil' | 'branch' | 'loose';
 
 export interface ReelItem {
   id: string;
@@ -85,6 +85,49 @@ export interface StandaloneReelItem {
   brand: Brand;
   thickness: Thickness;
   diameter: Diameter;
+  weightKg: number;
+  originPalletCode?: string;
+  entryDate: string;
+  location: string;
+  purchaser?: string;
+  buyPricePerKg?: number;
+  notes?: string;
+}
+
+export interface CoilCartonSubItem {
+  id: string;
+  serialNo: string;
+  coilsCount: number;
+  coilLengthMeters: number;
+  weightKg: number;
+  notes?: string;
+}
+
+export interface CoilPalletItem {
+  id: string;
+  palletCode: string;
+  brand: Brand;
+  thickness: Thickness;
+  diameter: Diameter;
+  coilLengthMeters: number;
+  coilsPerCarton: number;
+  cartons: CoilCartonSubItem[];
+  entryDate: string;
+  location: string;
+  status: 'sealed' | 'opened';
+  purchaser?: string;
+  buyPricePerKg?: number;
+  notes?: string;
+}
+
+export interface CoilCartonItem {
+  id: string;
+  cartonCode: string;
+  brand: Brand;
+  thickness: Thickness;
+  diameter: Diameter;
+  coilLengthMeters: number;
+  coilsCount: number;
   weightKg: number;
   originPalletCode?: string;
   entryDate: string;
@@ -312,6 +355,9 @@ export interface SelectedItemForAction {
   buyPricePerKg?: number;
   lengthMeters?: number;
   count?: number;
+  coilsCount?: number;
+  coilLengthMeters?: number;
+  cartons?: CoilCartonSubItem[];
   purchaser?: string;
 }
 
@@ -358,6 +404,8 @@ export interface ConsumableItem {
 export interface InventoryState {
   pallets: PalletItem[];
   reels: StandaloneReelItem[];
+  coilPallets?: CoilPalletItem[];
+  coilCartons?: CoilCartonItem[];
   coils: CoilItem[];
   branches: BranchItem[];
   loose: LooseItem[];

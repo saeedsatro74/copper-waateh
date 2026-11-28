@@ -609,10 +609,14 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                                     ? 'شاخه'
                                     : it.category === 'coil'
                                     ? 'کلاف'
+                                    : it.category === 'coil_pallet'
+                                    ? 'پالت کلاف'
+                                    : it.category === 'coil_carton'
+                                    ? 'کارتن کلاف'
                                     : it.category === 'reel'
                                     ? 'قرقره'
                                     : it.category === 'pallet'
-                                    ? 'پالت'
+                                    ? 'پالت قرقره'
                                     : 'خورده'}
                                 </span>
                               </div>
