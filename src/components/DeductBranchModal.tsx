@@ -100,10 +100,10 @@ export const DeductBranchModal: React.FC<DeductBranchModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="bg-gradient-to-l from-amber-600 to-amber-700 text-white p-4 sm:p-5 flex items-center justify-between">
+        <div className="shrink-0 bg-gradient-to-l from-amber-600 to-amber-700 text-white p-4 sm:p-5 flex items-center justify-between">
           <div className="flex items-center space-x-2 space-x-reverse">
             <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
               <Scissors className="w-5 h-5 text-white" />
@@ -114,6 +114,7 @@ export const DeductBranchModal: React.FC<DeductBranchModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="text-white/80 hover:text-white p-1.5 hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
           >
@@ -121,7 +122,8 @@ export const DeductBranchModal: React.FC<DeductBranchModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 text-right">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-right">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4">
           {/* Branch Info Card */}
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2 text-xs">
             <div className="flex justify-between items-center font-black text-slate-900">
@@ -419,8 +421,10 @@ export const DeductBranchModal: React.FC<DeductBranchModalProps> = ({
             />
           </div>
 
-          {/* Actions */}
-          <div className="pt-2 flex justify-end space-x-2 space-x-reverse border-t border-slate-100">
+          </div>
+
+          {/* Actions - Always visible pinned footer */}
+          <div className="shrink-0 px-4 sm:px-6 py-3.5 bg-white flex justify-end space-x-2 space-x-reverse border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}

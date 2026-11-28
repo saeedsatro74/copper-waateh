@@ -50,15 +50,16 @@ export const DeductCoilModal: React.FC<DeductCoilModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="bg-amber-600 text-white p-5 flex items-center justify-between">
+        <div className="shrink-0 bg-amber-600 text-white p-5 flex items-center justify-between">
           <div className="flex items-center space-x-2 space-x-reverse">
             <Scissors className="w-5 h-5" />
             <h3 className="font-bold text-base">برداشت از کلاف و انتقال به خورده</h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="text-white/80 hover:text-white p-1 rounded-lg"
           >
@@ -66,7 +67,7 @@ export const DeductCoilModal: React.FC<DeductCoilModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-right">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-right flex-1 min-h-0 overflow-y-auto">
           {/* Coil Info */}
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-1.5 text-xs">
             <div className="flex justify-between font-bold text-slate-900">
