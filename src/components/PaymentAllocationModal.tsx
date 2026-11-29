@@ -71,11 +71,13 @@ function numberToPersianWords(num: number): string {
     return parts.join(' و ');
   };
 
+  if (!Number.isFinite(num) || num <= 0) return 'صفر';
+
   const result: string[] = [];
   let stepIdx = 0;
   let remaining = Math.floor(num);
 
-  while (remaining > 0) {
+  while (remaining > 0 && stepIdx < steps.length) {
     const chunk = remaining % 1000;
     if (chunk > 0) {
       const chunkStr = convertThreeDigits(chunk);

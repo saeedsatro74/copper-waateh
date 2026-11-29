@@ -107,6 +107,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [recordConsumableModalOpen, setRecordConsumableModalOpen] = useState<boolean>(false);
   const [itemToDelete, setItemToDelete] = useState<{ category: Category; id: string; title: string } | null>(null);
   const [isDeletingItem, setIsDeletingItem] = useState(false);
+  const [movedNotice, setMovedNotice] = useState<{ message: string; targetTab: Category } | null>(null);
+
+  const jumpToCategoryTab = (tab: Category) => {
+    setSearchQuery('');
+    setFilterBrand('all');
+    setFilterThickness('all');
+    setFilterDiameter('all');
+    setActiveCategory(tab);
+    setMovedNotice(null);
+  };
 
   const unitSettings = state.warehouseProfile.unitSettings;
 
@@ -651,6 +661,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </button>
       </div>
 
+      {/* Contextual Moved-to-Loose / Unpacked Banner */}
+      {movedNotice && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-950 p-3 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <ArrowRightLeft className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>{movedNotice.message}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => jumpToCategoryTab(movedNotice.targetTab)}
+              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer shadow-2xs"
+            >
+              مشاهده در بخش خورده‌فروشی
+            </button>
+            <button
+              type="button"
+              onClick={() => setMovedNotice(null)}
+              className="px-2.5 py-1.5 rounded-xl bg-white border border-amber-200 text-amber-800 text-xs font-bold hover:bg-amber-100/60 cursor-pointer"
+            >
+              بستن
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Category Content Panels */}
       <div>
         {/* PALLETS TAB (پالت قرقره) */}
@@ -843,7 +879,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           </button>
 
                           <button
-                            onClick={() => unpackCoilCartonToLoose(carton.id)}
+                            onClick={() => {
+                              unpackCoilCartonToLoose(carton.id);
+                              setMovedNotice({
+                                message: `کارتن کلاف ${carton.cartonCode} تفکیک شد و به بخش «خورده‌فروشی» منتقل گردید.`,
+                                targetTab: 'loose',
+                              });
+                            }}
                             className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
                           >
                             <ArrowRightLeft className="w-3 h-3 text-amber-700" />
@@ -965,7 +1007,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           </button>
 
                           <button
-                            onClick={() => unpackReelToLoose(reel.id)}
+                            onClick={() => {
+                              unpackReelToLoose(reel.id);
+                              setMovedNotice({
+                                message: `قرقره ${reel.reelCode} تفکیک شد و به بخش «خورده‌فروشی» منتقل گردید.`,
+                                targetTab: 'loose',
+                              });
+                            }}
                             className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
                           >
                             <ArrowRightLeft className="w-3 h-3 text-amber-700" />
@@ -1086,6 +1134,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             onClick={() => {
                               unpackCoilToLoose(coil.id);
+                              setMovedNotice({
+                                message: `کلاف ${coil.code} تفکیک شد و به بخش «خورده‌فروشی» منتقل گردید.`,
+                                targetTab: 'loose',
+                              });
                             }}
                             className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
                           >
@@ -1213,6 +1265,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             onClick={() => {
                               unpackBranchToLoose(branch.id);
+                              setMovedNotice({
+                                message: `بندیل شاخه ${branch.code} تفکیک شد و به بخش «خورده‌فروشی» منتقل گردید.`,
+                                targetTab: 'loose',
+                              });
                             }}
                             className="flex items-center justify-center space-x-1 space-x-reverse px-1 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-black border border-amber-200 transition-all cursor-pointer"
                           >
@@ -1231,7 +1287,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
         {/* LOOSE / RETAIL TAB */}
         {activeCategory === 'loose' && (
-          <div>
+          <div className="space-y-3">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                تمام اقلام <strong>تفکیک‌شده به خورده</strong> (از قرقره، کارتن کلاف، کلاف یا شاخه) و بارهای خورده ورودی در این بخش و با اولویت جدیدترین در ابتدا نمایش داده می‌شوند.
+              </span>
+              <span className="font-bold text-amber-800">
+                تعداد کل: {formatPersianNumber(state.loose.length)} مورد
+              </span>
+            </div>
+
             {filteredLoose.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
                 <Scissors className="w-12 h-12 text-slate-300 mx-auto mb-3" />
@@ -1241,6 +1306,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-3">
                 {filteredLoose.map((item) => {
                   const selected = isSelected(item.id);
+                  const originLabel =
+                    item.originType === 'opened_reel'
+                      ? 'تفکیک از قرقره'
+                      : item.originType === 'opened_coil_carton'
+                      ? 'تفکیک از کارتن کلاف'
+                      : item.originType === 'opened_coil'
+                      ? 'تفکیک از کلاف'
+                      : item.originType === 'opened_branch'
+                      ? 'تفکیک از بندیل شاخه'
+                      : 'ورود مستقیم';
                   return (
                     <div
                       key={item.id}
@@ -1314,6 +1389,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span className="text-slate-400 block text-[9px]">وزن دقیق</span>
                             <span className="font-bold text-amber-950 text-[10px] sm:text-xs block">{formatKg(item.weightKg)}</span>
                           </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[10px] text-slate-500 mt-2">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold">
+                            {originLabel}
+                          </span>
+                          <span>{item.entryDate}</span>
                         </div>
 
                         {item.description && (
@@ -1474,6 +1556,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onConfirm={(deductKg, notes) => {
           if (selectedReelItem) {
             deductFromReelAndMoveToLoose(selectedReelItem.id, deductKg, notes);
+            if (selectedReelItem.weightKg - deductKg > 0) {
+              setMovedNotice({
+                message: `باقیمانده قرقره ${selectedReelItem.reelCode} به بخش «خورده‌فروشی» منتقل شد.`,
+                targetTab: 'loose',
+              });
+            }
           }
         }}
       />
@@ -1494,6 +1582,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               deductCoilsCount,
               keepInCarton
             );
+            if (!keepInCarton && selectedCoilCartonItem.weightKg - deductKg > 0) {
+              setMovedNotice({
+                message: `باقیمانده کارتن ${selectedCoilCartonItem.cartonCode} به بخش «خورده‌فروشی» منتقل شد.`,
+                targetTab: 'loose',
+              });
+            }
           }
         }}
       />
@@ -1508,6 +1602,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onConfirm={(deductKg, notes) => {
           if (selectedCoilItem) {
             deductFromCoilAndMoveToLoose(selectedCoilItem.id, deductKg, notes);
+            if (selectedCoilItem.weightKg - deductKg > 0) {
+              setMovedNotice({
+                message: `باقیمانده کلاف ${selectedCoilItem.code} به بخش «خورده‌فروشی» منتقل شد.`,
+                targetTab: 'loose',
+              });
+            }
           }
         }}
       />
@@ -1528,6 +1628,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               deductCount,
               keepInBundle
             );
+            if (!keepInBundle && selectedBranchItem.totalWeightKg - deductKg > 0) {
+              setMovedNotice({
+                message: `باقیمانده بندیل ${selectedBranchItem.code} به بخش «خورده‌فروشی» منتقل شد.`,
+                targetTab: 'loose',
+              });
+            }
           }
         }}
       />

@@ -29,7 +29,7 @@ import {
   Cheque,
 } from '../types';
 import { initialInventoryData, initialUsers } from '../data/initialData';
-import { getPersianDateString, getPersianDateTimeString, formatToman } from '../utils/persian';
+import { getPersianDateString, getPersianDateTimeString, getTehranTimeString, formatToman } from '../utils/persian';
 import {
   getSupabaseClient,
   getSupabaseConfig,
@@ -303,30 +303,34 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [currentUser]);
 
-  // 10-minute Inactivity Auto-logout
+  // 10-minute Inactivity Auto-logout (throttled so mousemove never causes main-thread churn)
   useEffect(() => {
     if (!currentUser) return;
 
-    let timeoutId: NodeJS.Timeout;
+    let timeoutId: ReturnType<typeof setTimeout>;
+    let lastReset = Date.now();
 
-    const resetTimer = () => {
+    const scheduleLogout = () => {
       if (timeoutId) clearTimeout(timeoutId);
-      
-      // 10 minutes = 10 * 60 * 1000 = 600,000 ms
+      // 10 minutes = 600,000 ms
       timeoutId = setTimeout(() => {
         logout();
         showToast('شما به دلیل ۱۰ دقیقه عدم فعالیت، به صورت خودکار از سیستم خارج شدید.', 'info');
       }, 600000);
     };
 
-    // Set initial timer
-    resetTimer();
+    const resetTimer = () => {
+      const now = Date.now();
+      if (now - lastReset < 5000) return;
+      lastReset = now;
+      scheduleLogout();
+    };
 
-    // Listen to user activities to reset timer
+    scheduleLogout();
+
     const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
-    
     activityEvents.forEach((event) => {
-      window.addEventListener(event, resetTimer);
+      window.addEventListener(event, resetTimer, { passive: true });
     });
 
     return () => {
@@ -337,18 +341,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [currentUser]);
 
-  // Helper to commit state changes with undo history and immediate local & cloud persistence
+  // Helper to commit state changes with bounded undo history and debounced cloud persistence
   const updatePresentState = (newPresent: InventoryState, actionDescription?: string) => {
     lastLocalMutationTime.current = Date.now();
-    
-    // 1. Update React state
+
+    // 1. Update React state (cap Undo stack to last 20 snapshots to prevent memory bloat)
     setHistory((prev) => ({
-      past: [...prev.past, prev.present],
+      past: [...prev.past.slice(-19), prev.present],
       present: newPresent,
-      future: [], // clear redo stack on new action
+      future: [],
     }));
 
-    // 2. Immediate LocalStorage commit
+    // 2. Single synchronous LocalStorage commit
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newPresent));
@@ -357,54 +361,43 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     }
 
-    // 3. Trigger UI loading & Cloud Push immediately
-    setIsOperationLoading(true);
+    // 3. Brief non-blocking UI feedback & debounced Cloud Push
     if (actionDescription) {
       setLastActionDescription(actionDescription);
+      setIsOperationLoading(true);
+      setTimeout(() => {
+        setIsOperationLoading(false);
+        setLastActionDescription(null);
+      }, 150);
     }
 
     const config = getSupabaseConfig();
     if (config.isConfigured) {
-      setIsCloudSyncing(true);
       if (cloudSaveTimeoutRef.current) {
         clearTimeout(cloudSaveTimeoutRef.current);
       }
-      
-      saveRemoteInventory(newPresent).then((res) => {
-        if (res.success) {
-          setIsCloudConnected(true);
-          setLastCloudSyncTime(new Date().toLocaleTimeString('fa-IR'));
-          setCloudSyncError(null);
-        } else if (res.error) {
-          setCloudSyncError(res.error);
-        }
-      }).catch((err) => {
-        setCloudSyncError(err?.message || 'خطا در ذخیره ابری');
-      }).finally(() => {
-        setTimeout(() => {
-          setIsCloudSyncing(false);
-          setIsOperationLoading(false);
-          setLastActionDescription(null);
-        }, 200);
-      });
-    } else {
-      setTimeout(() => {
-        setIsOperationLoading(false);
-        setLastActionDescription(null);
-      }, 200);
+
+      cloudSaveTimeoutRef.current = setTimeout(() => {
+        setIsCloudSyncing(true);
+        saveRemoteInventory(newPresent)
+          .then((res) => {
+            if (res.success) {
+              setIsCloudConnected(true);
+              setLastCloudSyncTime(getTehranTimeString());
+              setCloudSyncError(null);
+            } else if (res.error) {
+              setCloudSyncError(res.error);
+            }
+          })
+          .catch((err) => {
+            setCloudSyncError(err?.message || 'خطا در ذخیره ابری');
+          })
+          .finally(() => {
+            setIsCloudSyncing(false);
+          });
+      }, 300);
     }
   };
-
-  // 1. Synchronize to LocalStorage whenever present changes (safety fallback)
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(history.present));
-      } catch (e) {
-        console.warn('LocalStorage save error:', e);
-      }
-    }
-  }, [history.present]);
 
   // 2. Manual/Triggered sync to Supabase
   const syncNowWithCloud = async () => {
@@ -524,10 +517,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (prev.past.length === 0) return prev;
       const previous = prev.past[prev.past.length - 1];
       const newPast = prev.past.slice(0, prev.past.length - 1);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(previous));
+        } catch {}
+      }
       return {
         past: newPast,
         present: previous,
-        future: [prev.present, ...prev.future],
+        future: [prev.present, ...prev.future.slice(0, 19)],
       };
     });
   };
@@ -537,8 +535,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (prev.future.length === 0) return prev;
       const next = prev.future[0];
       const newFuture = prev.future.slice(1);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+      }
       return {
-        past: [...prev.past, prev.present],
+        past: [...prev.past.slice(-19), prev.present],
         present: next,
         future: newFuture,
       };
@@ -642,9 +645,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ),
     };
 
-    // Remove pallet from pallets array, append new reels to reels array
+    // Remove pallet from pallets array, prepend new reels so they appear immediately at top
     const updatedPallets = state.pallets.filter((p) => p.id !== palletId);
-    const updatedReels = [...state.reels, ...newStandaloneReels];
+    const updatedReels = [...newStandaloneReels, ...state.reels];
     const updatedTransactions = [newTx, ...state.transactions];
 
     updatePresentState({
@@ -698,7 +701,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     const updatedCoilPallets = (state.coilPallets || []).filter((p) => p.id !== coilPalletId);
-    const updatedCoilCartons = [...(state.coilCartons || []), ...newCartons];
+    const updatedCoilCartons = [...newCartons, ...(state.coilCartons || [])];
 
     updatePresentState({
       ...state,
@@ -745,7 +748,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     const updatedReels = state.reels.filter((r) => r.id !== reelId);
-    const updatedLoose = [...state.loose, newLooseItem];
+    const updatedLoose = [newLooseItem, ...state.loose];
     const updatedTransactions = [newTx, ...state.transactions];
 
     updatePresentState({
@@ -792,7 +795,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     const updatedCoilCartons = (state.coilCartons || []).filter((c) => c.id !== cartonId);
-    const updatedLoose = [...state.loose, newLooseItem];
+    const updatedLoose = [newLooseItem, ...state.loose];
 
     updatePresentState({
       ...state,
@@ -835,7 +838,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     const updatedCoils = state.coils.filter((c) => c.id !== coilId);
-    const updatedLoose = [...state.loose, newLooseItem];
+    const updatedLoose = [newLooseItem, ...state.loose];
     const updatedTransactions = [newTx, ...state.transactions];
 
     updatePresentState({
@@ -879,7 +882,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     const updatedBranches = state.branches.filter((b) => b.id !== branchId);
-    const updatedLoose = [...state.loose, newLooseItem];
+    const updatedLoose = [newLooseItem, ...state.loose];
     const updatedTransactions = [newTx, ...state.transactions];
 
     updatePresentState({
@@ -1791,14 +1794,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     showToast(`پیش‌فاکتور ${invoiceNum} صادر و از وزن موجودی و حساب با موفقیت کسر گردید.`, 'success');
 
-    // Immediate cloud sync if configured
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(nextState).catch((err) => {
-        console.warn('Error syncing stock exit to Supabase:', err);
-      });
-    }
-
     return newInvoice;
   };
 
@@ -2244,14 +2239,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     updatePresentState(nextState);
 
     showToast(`خروج قطعی و فاکتور رسمی ${officialNum} تأیید گردید.`, 'success');
-
-    // Sync remote
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(nextState).catch((err) => {
-        console.warn('Error syncing official invoice to Supabase:', err);
-      });
-    }
   };
 
   // Consignment Operations
@@ -2740,10 +2727,28 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       c.id === consignmentId ? { ...c, status: 'converted_to_sale' as const } : c
     );
 
+    const newTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'exit',
+      title: `تبدیل کالای امانی (${csg.code}) به پیش‌فاکتور فروش ${invNum}`,
+      category: csg.category,
+      itemsCount: 1,
+      totalWeightKg: csg.weightKg,
+      buyerOrSupplier: csg.recipientName,
+      invoiceNumber: invNum,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `کالای امانی کد ${csg.code} تحویلی به ${csg.recipientName} به وزن ${csg.weightKg} کیلوگرم به پیش‌فاکتور فروش ${invNum} تبدیل شد.`,
+      pricePerKg: unitPrice,
+      totalPrice: totalAmount,
+    };
+
     updatePresentState({
       ...state,
       consignments: updatedConsignments,
       invoices: [newInvoice, ...state.invoices],
+      transactions: [newTx, ...state.transactions],
     });
 
     showToast(`کالای امانی (${csg.code}) به پیش‌فاکتور فروش ${invNum} تبدیل گردید.`, 'success');
@@ -2881,14 +2886,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       users: [...state.users, newUser],
     };
     updatePresentState(newState);
-
-    // Immediate direct sync to Supabase if connected
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(newState).catch((err) => {
-        console.warn('Error syncing new user to Supabase:', err);
-      });
-    }
   };
 
   const updateUser = (updatedUser: User) => {
@@ -2897,13 +2894,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       users: state.users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
     };
     updatePresentState(newState);
-
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(newState).catch((err) => {
-        console.warn('Error syncing updated user to Supabase:', err);
-      });
-    }
   };
 
   const deleteUser = (userId: string) => {
@@ -2912,13 +2902,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       users: state.users.filter((u) => u.id !== userId),
     };
     updatePresentState(newState);
-
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(newState).catch((err) => {
-        console.warn('Error syncing deleted user to Supabase:', err);
-      });
-    }
   };
 
   const updateChequeStatus = (chequeId: string, newStatus: 'pending' | 'cleared' | 'bounced' | 'returned') => {
@@ -2997,6 +2980,29 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
     }
 
+    const statusTitleMap = {
+      cleared: `پاس شدن چک شماره ${targetCheque.chequeNumber}`,
+      bounced: `برگشت خوردن چک شماره ${targetCheque.chequeNumber}`,
+      returned: `عودت چک شماره ${targetCheque.chequeNumber} به مشتری`,
+      pending: `تغییر وضعیت چک شماره ${targetCheque.chequeNumber} به در جریان وصول`,
+    };
+
+    const chequeTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: newStatus === 'cleared' ? 'entry' : 'exit',
+      title: statusTitleMap[newStatus],
+      category: 'loose',
+      itemsCount: 1,
+      totalWeightKg: 0,
+      totalPrice: targetCheque.amount,
+      buyerOrSupplier: targetCheque.customerName || targetCheque.bankName,
+      invoiceNumber: targetCheque.invoiceNumber,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `${statusTitleMap[newStatus]} - بانک ${targetCheque.bankName} - مبلغ ${formatToman(targetCheque.amount)}`,
+    };
+
     const newState = {
       ...state,
       warehouseProfile: updatedPartnerInfo
@@ -3004,6 +3010,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : state.warehouseProfile,
       balanceAdjustments: newAdjustments,
       cheques: updatedCheques,
+      transactions: [chequeTx, ...state.transactions],
     };
 
     updatePresentState(newState);
@@ -3019,13 +3026,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       successMsg = `وضعیت چک شماره ${targetCheque.chequeNumber} به «در جریان وصول» تغییر یافت.`;
     }
     showToast(successMsg, 'success');
-
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(newState).catch((err) => {
-        console.warn('Error syncing cheque status update to Supabase:', err);
-      });
-    }
   };
 
   const clearCheque = (chequeId: string) => {
@@ -3072,12 +3072,28 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         newAmount: currentAcc.initialCash,
         notes: `حذف چک وصول‌شده شماره ${targetCheque.chequeNumber} و کسر مجدد از موجودی نقدی`,
         date: getPersianDateString(),
-        time: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
+        time: getTehranTimeString(),
         registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       });
     }
 
     const updatedCheques = (state.cheques || []).filter((ch) => ch.id !== chequeId);
+
+    const delChequeTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'exit',
+      title: `حذف چک شماره ${targetCheque.chequeNumber}`,
+      category: 'loose',
+      itemsCount: 1,
+      totalWeightKg: 0,
+      totalPrice: targetCheque.amount,
+      buyerOrSupplier: targetCheque.customerName || targetCheque.bankName,
+      invoiceNumber: targetCheque.invoiceNumber,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `حذف چک شماره ${targetCheque.chequeNumber} بانک ${targetCheque.bankName} به مبلغ ${formatToman(targetCheque.amount)}`,
+    };
 
     const newState = {
       ...state,
@@ -3086,17 +3102,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : state.warehouseProfile,
       balanceAdjustments: newAdjustments,
       cheques: updatedCheques,
+      transactions: [delChequeTx, ...state.transactions],
     };
 
     updatePresentState(newState);
     showToast(`چک شماره ${targetCheque.chequeNumber} با موفقیت حذف گردید.`, 'info');
-
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(newState).catch((err) => {
-        console.warn('Error syncing deleted cheque to Supabase:', err);
-      });
-    }
   };
 
   const updateWarehouseProfile = (profile: WarehouseProfile) => {
@@ -3872,9 +3882,23 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const target = (state.consumables || []).find((c) => c.id === consumableId);
     if (!target) return;
 
+    const delTx: Transaction = {
+      id: `trx-${Date.now()}`,
+      type: 'entry',
+      title: `حذف رکورد مصرفی واته: ${target.purpose} (${target.weightKg} کیلوگرم)`,
+      category: 'loose',
+      itemsCount: 1,
+      totalWeightKg: target.weightKg,
+      registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
+      userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
+      timestamp: getPersianDateTimeString(),
+      details: `رکورد مصرف کارخانه (${target.purpose}) از ${target.sourceCategory} (${target.sourceCode}) به وزن ${target.weightKg} کیلوگرم حذف شد.`,
+    };
+
     updatePresentState({
       ...state,
       consumables: (state.consumables || []).filter((c) => c.id !== consumableId),
+      transactions: [delTx, ...state.transactions],
     });
 
     showToast(`رکورد مصرفی «${target.purpose}» حذف شد.`, 'info');
@@ -3916,14 +3940,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSelectedItems([]);
 
     showToast('کلیه داده‌های انبار، فاکتورها، چک‌ها و تراکنش‌ها پاکسازی گردید.', 'info');
-
-    // Immediately push cleared state to cloud if Supabase is connected
-    const config = getSupabaseConfig();
-    if (config.isConfigured) {
-      saveRemoteInventory(clearedState).catch((err) => {
-        console.warn('Error clearing remote cloud state:', err);
-      });
-    }
   };
 
   return (

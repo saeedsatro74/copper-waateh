@@ -73,24 +73,25 @@ export const Header: React.FC<HeaderProps> = ({
   const [dateStr, setDateStr] = useState('');
 
   useEffect(() => {
+    const timeFmt = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      timeZone: 'Asia/Tehran',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+
+    const dateFmt = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      timeZone: 'Asia/Tehran',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    });
+
     const updateDateTime = () => {
       const now = new Date();
-      
-      const formattedTime = new Intl.DateTimeFormat('fa-IR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      }).format(now);
-
-      const formattedDate = new Intl.DateTimeFormat('fa-IR', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-      }).format(now);
-
-      setTimeStr(formattedTime);
-      setDateStr(formattedDate);
+      setTimeStr(timeFmt.format(now));
+      setDateStr(dateFmt.format(now));
     };
 
     updateDateTime();
