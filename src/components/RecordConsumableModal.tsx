@@ -82,11 +82,12 @@ export const RecordConsumableModal: React.FC<RecordConsumableModalProps> = ({
         category: 'loose',
         id: l.id,
         code: l.code,
-        label: `خورده ${l.code}`,
+        label: `خورده ${l.code}${l.branchCount && l.branchCount > 0 ? ` (${formatPersianNumber(l.branchCount)} شاخه)` : ''}`,
         brand: l.brand,
         thickness: l.thickness,
         diameter: l.diameter,
         weightKg: l.weightKg,
+        extraCount: l.branchCount,
       }));
     }
     if (sourceMode === 'coil_carton') {

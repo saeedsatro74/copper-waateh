@@ -30,6 +30,7 @@ import {
 } from '../types';
 import { initialInventoryData, initialUsers } from '../data/initialData';
 import { getPersianDateString, getPersianDateTimeString, getTehranTimeString, formatToman } from '../utils/persian';
+import { formatThickness, formatDiameter } from '../utils/copper';
 import {
   getSupabaseClient,
   getSupabaseConfig,
@@ -69,7 +70,7 @@ interface InventoryContextType {
   unpackCoilCartonToLoose: (cartonId: string) => void;
   unpackCoilToLoose: (coilId: string) => void;
   unpackBranchToLoose: (branchId: string) => void;
-  deductFromLooseItem: (looseItemId: string, deductKg: number, notes?: string) => void;
+  deductFromLooseItem: (looseItemId: string, deductKg: number, notes?: string, deductBranchCount?: number) => void;
   deductFromReelAndMoveToLoose: (reelId: string, deductKg: number, notes?: string) => void;
   deductFromCoilCartonAndMoveToLoose: (
     cartonId: string,
@@ -552,6 +553,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const canRedo = history.future.length > 0;
   const state = history.present;
 
+  const fmtSpec = (brand: string, thickness: string, diameter: string) => {
+    const u = state.warehouseProfile.unitSettings;
+    return `برند ${brand} | سایز ${formatDiameter(diameter, u?.diameterUnit)} | ضخامت ${formatThickness(thickness, u?.thicknessUnit)}`;
+  };
+  const fmtSizeShort = (thickness: string, diameter: string) => {
+    const u = state.warehouseProfile.unitSettings;
+    return `${formatDiameter(diameter, u?.diameterUnit)} (ضخامت ${formatThickness(thickness, u?.thicknessUnit)})`;
+  };
+
   // Auth functions
   const login = (username: string, password?: string): User | null => {
     const cleanUsername = (username || '').toLowerCase().trim();
@@ -632,16 +642,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'pallet_unpack',
-      title: `باز کردن پالت ${pallet.palletCode} (${pallet.brand} - ${pallet.thickness} - ${pallet.diameter})`,
+      title: `باز کردن پالت ${pallet.palletCode} — سایز ${fmtSizeShort(pallet.thickness, pallet.diameter)}`,
       category: 'pallet',
       itemsCount: pallet.reels.length,
       totalWeightKg: totalUnpackedWeight,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `پالت کد ${pallet.palletCode} باز شد و ${pallet.reels.length} عدد قرقره به وزن مجموع ${totalUnpackedWeight} کیلوگرم به دسته قرقره‌ها منتقل شدند.`,
+      details: `${fmtSpec(pallet.brand, pallet.thickness, pallet.diameter)} | ${pallet.reels.length} قرقره به وزن مجموع ${totalUnpackedWeight} کیلوگرم به قرقره‌ها منتقل شد.`,
       itemSummaries: pallet.reels.map(
-        (r) => `قرقره ${r.serialNo}: ${r.weightKg} کیلوگرم`
+        (r) => `قرقره ${r.serialNo} (${fmtSizeShort(pallet.thickness, pallet.diameter)}): ${r.weightKg} کیلوگرم`
       ),
     };
 
@@ -687,16 +697,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'pallet_unpack',
-      title: `باز کردن پالت کلاف ${coilPallet.palletCode} (${coilPallet.brand} - ${coilPallet.thickness} - ${coilPallet.diameter})`,
+      title: `باز کردن پالت کلاف ${coilPallet.palletCode} — سایز ${fmtSizeShort(coilPallet.thickness, coilPallet.diameter)}`,
       category: 'coil_pallet',
       itemsCount: coilPallet.cartons.length,
       totalWeightKg: totalUnpackedWeight,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `پالت کلاف کد ${coilPallet.palletCode} باز شد و ${coilPallet.cartons.length} عدد کارتن کلاف به وزن مجموع ${totalUnpackedWeight} کیلوگرم به دسته کارتن کلاف منتقل شدند.`,
+      details: `${fmtSpec(coilPallet.brand, coilPallet.thickness, coilPallet.diameter)} | ${coilPallet.cartons.length} کارتن کلاف (وزن کل ${totalUnpackedWeight} کیلوگرم) به کارتن کلاف منتقل شد.`,
       itemSummaries: coilPallet.cartons.map(
-        (c) => `کارتن ${c.serialNo} (${c.coilsCount} کلاف ${c.coilLengthMeters} متری): ${c.weightKg} کیلوگرم`
+        (c) => `کارتن ${c.serialNo} (${c.coilsCount} کلاف ${c.coilLengthMeters} متری | ${fmtSizeShort(coilPallet.thickness, coilPallet.diameter)}): ${c.weightKg} کیلوگرم`
       ),
     };
 
@@ -737,14 +747,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `انتقال قرقره ${reel.reelCode} به دسته خورده‌فروشی`,
+      title: `تفکیک قرقره ${reel.reelCode} به خورده‌فروشی — سایز ${fmtSizeShort(reel.thickness, reel.diameter)}`,
       category: 'reel',
       itemsCount: 1,
       totalWeightKg: reel.weightKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `قرقره کد ${reel.reelCode} به وزن ${reel.weightKg} کیلوگرم به دسته خورده‌فروشی منتقل گردید.`,
+      details: `${fmtSpec(reel.brand, reel.thickness, reel.diameter)} | وزن ${reel.weightKg} کیلوگرم (کد قرقره ${reel.reelCode}) به خورده‌فروشی منتقل شد.`,
     };
 
     const updatedReels = state.reels.filter((r) => r.id !== reelId);
@@ -784,14 +794,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `انتقال کارتن کلاف ${carton.cartonCode} به دسته خورده‌فروشی`,
+      title: `تفکیک کارتن کلاف ${carton.cartonCode} به خورده‌فروشی — سایز ${fmtSizeShort(carton.thickness, carton.diameter)}`,
       category: 'coil_carton',
       itemsCount: carton.coilsCount || 1,
       totalWeightKg: carton.weightKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `کارتن کلاف کد ${carton.cartonCode} شامل ${carton.coilsCount} کلاف به وزن ${carton.weightKg} کیلوگرم به دسته خورده‌فروشی منتقل گردید.`,
+      details: `${fmtSpec(carton.brand, carton.thickness, carton.diameter)} | ${carton.coilsCount} کلاف ${carton.coilLengthMeters} متری | وزن ${carton.weightKg} کیلوگرم به خورده‌فروشی منتقل شد.`,
     };
 
     const updatedCoilCartons = (state.coilCartons || []).filter((c) => c.id !== cartonId);
@@ -818,7 +828,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       thickness: coil.thickness,
       diameter: coil.diameter,
       weightKg: coil.weightKg,
-      description: `کلاف باز شده ${coil.code} - آماده خورده‌فروشی`,
+      purchaser: coil.purchaser,
+      buyPricePerKg: coil.buyPricePerKg,
+      description: `کلاف باز شده ${coil.code}${coil.lengthMeters ? ` (${coil.lengthMeters} متری)` : ''} - آماده خورده‌فروشی`,
       originType: 'opened_coil',
       entryDate: getPersianDateString(),
       notes: `انتقال مستقیم از دسته کلاف‌ها به خورده‌فروشی`,
@@ -827,14 +839,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `انتقال کلاف ${coil.code} به دسته خورده‌فروشی`,
+      title: `تفکیک کلاف ${coil.code} به خورده‌فروشی — سایز ${fmtSizeShort(coil.thickness, coil.diameter)}`,
       category: 'coil',
       itemsCount: 1,
       totalWeightKg: coil.weightKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `کلاف کد ${coil.code} به وزن ${coil.weightKg} کیلوگرم به دسته خورده‌فروشی منتقل گردید.`,
+      details: `${fmtSpec(coil.brand, coil.thickness, coil.diameter)} | وزن ${coil.weightKg} کیلوگرم${coil.lengthMeters ? ` | متراژ ${coil.lengthMeters} متر` : ''} به خورده‌فروشی منتقل شد.`,
     };
 
     const updatedCoils = state.coils.filter((c) => c.id !== coilId);
@@ -862,7 +874,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       thickness: branch.thickness,
       diameter: branch.diameter,
       weightKg: branch.totalWeightKg,
-      description: `شاخه باز شده بندیل ${branch.code} - آماده خورده‌فروشی`,
+      branchCount: branch.count,
+      branchLengthMeters: branch.lengthMeters,
+      purchaser: branch.purchaser,
+      buyPricePerKg: branch.buyPricePerKg,
+      description: `شاخه باز شده بندیل ${branch.code} (${branch.count} شاخه ${branch.lengthMeters} متری) - آماده خورده‌فروشی`,
       originType: 'opened_branch',
       entryDate: getPersianDateString(),
       notes: `انتقال مستقیم از دسته بندیل شاخه‌ها به خورده‌فروشی`,
@@ -871,14 +887,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `انتقال بندیل شاخه ${branch.code} به دسته خورده‌فروشی`,
+      title: `تفکیک بندیل شاخه ${branch.code} (${branch.count} شاخه) به خورده‌فروشی — سایز ${fmtSizeShort(branch.thickness, branch.diameter)}`,
       category: 'branch',
-      itemsCount: 1,
+      itemsCount: branch.count,
       totalWeightKg: branch.totalWeightKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `بندیل شاخه کد ${branch.code} به وزن ${branch.totalWeightKg} کیلوگرم به دسته خورده‌فروشی منتقل گردید.`,
+      details: `${fmtSpec(branch.brand, branch.thickness, branch.diameter)} | ${branch.count} شاخه ${branch.lengthMeters} متری | وزن کل ${branch.totalWeightKg} کیلوگرم به خورده‌فروشی منتقل شد.`,
     };
 
     const updatedBranches = state.branches.filter((b) => b.id !== branchId);
@@ -895,34 +911,74 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     showToast(`بندیل شاخه ${branch.code} با موفقیت به دسته خورده‌فروشی منتقل شد.`, 'success');
   };
 
-  // Deduct weight from Loose Item (e.g. deduct 5 kg from loose item)
-  const deductFromLooseItem = (looseItemId: string, deductKg: number, notes?: string) => {
+  // Deduct weight (and branch count when applicable) from Loose Item
+  const deductFromLooseItem = (
+    looseItemId: string,
+    deductKg: number,
+    notes?: string,
+    deductBranchCount?: number
+  ) => {
     const looseItem = state.loose.find((l) => l.id === looseItemId);
     if (!looseItem || deductKg <= 0) return;
 
     const currentWeight = looseItem.weightKg;
-    const remainingWeight = Math.max(0, currentWeight - deductKg);
+    const remainingWeight = Math.max(0, Math.round((currentWeight - deductKg) * 100) / 100);
+
+    const hasBranchTracking = typeof looseItem.branchCount === 'number' && looseItem.branchCount > 0;
+    const currentBranches = looseItem.branchCount || 0;
+    const avgBranchWeight = hasBranchTracking ? currentWeight / currentBranches : 0;
+    const deductedBranches =
+      deductBranchCount !== undefined
+        ? deductBranchCount
+        : hasBranchTracking
+        ? Math.max(1, Math.round(deductKg / (avgBranchWeight || 1)))
+        : undefined;
+    const remainingBranches =
+      hasBranchTracking && deductedBranches !== undefined
+        ? remainingWeight <= 0.01
+          ? 0
+          : Math.max(0, currentBranches - deductedBranches)
+        : undefined;
 
     let updatedLoose: LooseItem[];
-    if (remainingWeight <= 0) {
+    if (remainingWeight <= 0.01) {
       updatedLoose = state.loose.filter((l) => l.id !== looseItemId);
     } else {
       updatedLoose = state.loose.map((l) =>
-        l.id === looseItemId ? { ...l, weightKg: Math.round(remainingWeight * 100) / 100 } : l
+        l.id === looseItemId
+          ? {
+              ...l,
+              weightKg: remainingWeight,
+              ...(hasBranchTracking && remainingBranches !== undefined
+                ? { branchCount: remainingBranches }
+                : {}),
+            }
+          : l
       );
     }
+
+    const branchLabel =
+      deductedBranches !== undefined && deductedBranches > 0
+        ? `${deductedBranches} شاخه (${deductKg} کیلوگرم)`
+        : `${deductKg} کیلوگرم`;
+    const remainingLabel =
+      remainingWeight <= 0.01
+        ? '۰ (خروج کامل)'
+        : remainingBranches !== undefined
+        ? `${remainingBranches} شاخه (${remainingWeight} کیلوگرم)`
+        : `${remainingWeight} کیلوگرم`;
 
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'exit',
-      title: `کسر/برداشت ${deductKg} کیلوگرم از بار خورده ${looseItem.code}`,
+      title: `خروج از خورده‌فروشی (${looseItem.code}): ${branchLabel} — سایز ${fmtSizeShort(looseItem.thickness, looseItem.diameter)}`,
       category: 'loose',
-      itemsCount: 1,
+      itemsCount: deductedBranches || 1,
       totalWeightKg: deductKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `از بار خورده ${looseItem.code} مقدار ${deductKg} کیلوگرم کسر شد. وزن قبلی: ${currentWeight} کیلوگرم، وزن باقیمانده: ${remainingWeight} کیلوگرم. ${notes ? `توضیحات: ${notes}` : ''}`,
+      details: `${fmtSpec(looseItem.brand, looseItem.thickness, looseItem.diameter)} | خروجی: ${branchLabel} | باقیمانده: ${remainingLabel}${notes ? ` | ${notes}` : ''}`,
     };
 
     updatePresentState({
@@ -931,7 +987,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       transactions: [newTx, ...state.transactions],
     });
 
-    showToast(`کسر وزن ${deductKg} کیلوگرم از بار خورده با موفقیت ثبت شد.`, 'success');
+    showToast(`خروج ${branchLabel} از خورده‌فروشی با موفقیت ثبت شد.`, 'success');
   };
 
   // Deduct weight/meters from Reel & automatically move remaining reel to Loose
@@ -965,14 +1021,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `برداشت ${deductKg} کیلوگرم از قرقره ${reel.reelCode} و انتقال باقیمانده به خورده‌فروشی`,
+      title: `برداشت ${deductKg} ک‌گ از قرقره ${reel.reelCode} — سایز ${fmtSizeShort(reel.thickness, reel.diameter)}`,
       category: 'reel',
       itemsCount: 1,
       totalWeightKg: deductKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `از قرقره کد ${reel.reelCode} (وزن کل: ${totalWeight} کیلوگرم) مقدار ${deductKg} کیلوگرم برداشته شد. باقیمانده (${remainingWeight} کیلوگرم) خودکار به خورده‌فروشی منتقل شد. ${notes ? `توضیحات: ${notes}` : ''}`,
+      details: `${fmtSpec(reel.brand, reel.thickness, reel.diameter)} | برداشتی: ${deductKg} کیلوگرم از ${totalWeight} کیلوگرم | باقیمانده (${remainingWeight} کیلوگرم) به خورده‌فروشی منتقل شد${notes ? ` | ${notes}` : ''}`,
     };
 
     updatePresentState({
@@ -1043,18 +1099,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `برداشت ${deductCoilsCount ? `${deductCoilsCount} کلاف (${deductKg} کیلوگرم)` : `${deductKg} کیلوگرم`} از کارتن ${carton.cartonCode}`,
+      title: `برداشت ${deductCoilsCount ? `${deductCoilsCount} کلاف (${deductKg} ک‌گ)` : `${deductKg} ک‌گ`} از کارتن ${carton.cartonCode} — سایز ${fmtSizeShort(carton.thickness, carton.diameter)}`,
       category: 'coil_carton',
       itemsCount: coilsToDeduct,
       totalWeightKg: deductKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `از کارتن کلاف ${carton.cartonCode} مقدار ${deductCoilsCount ? `${deductCoilsCount} کلاف با وزن ` : ''}${deductKg} کیلوگرم برداشت شد. ${
+      details: `${fmtSpec(carton.brand, carton.thickness, carton.diameter)} | متراژ هر کلاف: ${carton.coilLengthMeters} متر | ${
         keepInCarton && remainingCoils > 0 && remainingWeight > 0
-          ? `باقیمانده شامل ${remainingCoils} کلاف (${remainingWeight} کیلوگرم) در همین کارتن حفظ گردید.`
-          : `باقیمانده به وزن ${remainingWeight} کیلوگرم به بخش خورده‌فروشی انتقال یافت.`
-      } ${notes ? `(توضیحات: ${notes})` : ''}`,
+          ? `باقیمانده در کارتن: ${remainingCoils} کلاف (${remainingWeight} کیلوگرم)`
+          : `باقیمانده (${remainingWeight} کیلوگرم) به خورده‌فروشی منتقل شد`
+      }${notes ? ` | ${notes}` : ''}`,
     };
 
     updatePresentState({
@@ -1102,14 +1158,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `برداشت ${deductKg} کیلوگرم از کلاف ${coil.code} و انتقال باقیمانده به خورده‌فروشی`,
+      title: `برداشت ${deductKg} ک‌گ از کلاف ${coil.code} — سایز ${fmtSizeShort(coil.thickness, coil.diameter)}`,
       category: 'coil',
       itemsCount: 1,
       totalWeightKg: deductKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `از کلاف ${coil.code} مقدار ${deductKg} کیلوگرم برداشت شد و باقیمانده به وزن ${remainingWeight} کیلوگرم به بخش خورده‌فروشی انتقال یافت.`,
+      details: `${fmtSpec(coil.brand, coil.thickness, coil.diameter)} | برداشتی: ${deductKg} کیلوگرم | باقیمانده (${remainingWeight} کیلوگرم) به خورده‌فروشی منتقل شد${notes ? ` | ${notes}` : ''}`,
     };
 
     updatePresentState({
@@ -1160,7 +1216,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           thickness: branch.thickness,
           diameter: branch.diameter,
           weightKg: remainingWeight,
-          description: `بندیل باز شده ${branch.code} (کسر ${deductKg} کیلوگرم${deductCount ? ` / ${deductCount} شاخه` : ''}) - آماده خورده‌فروشی`,
+          branchCount: remainingCount > 0 ? remainingCount : undefined,
+          branchLengthMeters: branch.lengthMeters,
+          purchaser: branch.purchaser,
+          buyPricePerKg: branch.buyPricePerKg,
+          description: `بندیل باز شده ${branch.code} (${remainingCount} شاخه ${branch.lengthMeters} متری باقیمانده از کسر ${deductKg} ک‌گ)`,
           originType: 'opened_branch',
           entryDate: getPersianDateString(),
           notes: notes || `برداشت ${deductKg} کیلوگرم و انتقال باقیمانده به خورده‌فروشی`,
@@ -1172,14 +1232,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'reel_unpack',
-      title: `برداشت ${deductCount ? `${deductCount} شاخه (${deductKg} کیلوگرم)` : `${deductKg} کیلوگرم`} از بندیل ${branch.code}`,
+      title: `برداشت ${deductCount ? `${deductCount} شاخه (${deductKg} ک‌گ)` : `${deductKg} ک‌گ`} از بندیل ${branch.code} — سایز ${fmtSizeShort(branch.thickness, branch.diameter)}`,
       category: 'branch',
       itemsCount: countToDeduct,
       totalWeightKg: deductKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `از بندیل ${branch.code} مقدار ${deductCount ? `${deductCount} عدد شاخه با وزن ` : ''}${deductKg} کیلوگرم برداشت شد. ${keepInBundle && remainingCount > 0 ? `باقیمانده شامل ${remainingCount} شاخه (${remainingWeight} کیلوگرم) در همین بندیل حفظ گردید.` : `باقیمانده به وزن ${remainingWeight} کیلوگرم به بخش خورده‌فروشی انتقال یافت.`} ${notes ? `(توضیحات: ${notes})` : ''}`,
+      details: `${fmtSpec(branch.brand, branch.thickness, branch.diameter)} | طول شاخه: ${branch.lengthMeters} متر | ${keepInBundle && remainingCount > 0 ? `باقیمانده در بندیل: ${remainingCount} شاخه (${remainingWeight} کیلوگرم)` : `باقیمانده ${remainingCount} شاخه (${remainingWeight} کیلوگرم) به خورده‌فروشی منتقل شد`}${notes ? ` | ${notes}` : ''}`,
     };
 
     updatePresentState({
@@ -1334,6 +1394,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       addedCount = branch.count;
       title = `ورود شاخه ${branch.code} (${branch.count} شاخه)`;
     } else if (type === 'loose') {
+      const parsedBranches = data.branchCount ? Number(data.branchCount) : undefined;
       const loose: LooseItem = {
         id: `los-${Date.now()}`,
         code: data.code || `LSE-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1341,8 +1402,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         thickness: data.thickness,
         diameter: data.diameter,
         weightKg: Number(data.weightKg) || 25,
+        ...(parsedBranches && parsedBranches > 0
+          ? {
+              branchCount: parsedBranches,
+              branchLengthMeters: Number(data.branchLengthMeters) || 6,
+            }
+          : {}),
         description: data.description || 'ورود مستقیم بار خورده‌فروشی',
-        originType: 'direct_entry',
+        originType: parsedBranches && parsedBranches > 0 ? 'opened_branch' : 'direct_entry',
         entryDate: getPersianDateString(),
         notes: data.notes,
         purchaser: purchaserName,
@@ -1350,7 +1417,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       };
       newLoose.unshift(loose);
       addedWeight = loose.weightKg;
-      title = `ورود بار خورده‌فروشی ${loose.code}`;
+      addedCount = parsedBranches && parsedBranches > 0 ? parsedBranches : 1;
+      title = `ورود بار خورده‌فروشی ${loose.code}${parsedBranches && parsedBranches > 0 ? ` (${parsedBranches} شاخه)` : ''}`;
     }
 
     const purchaseCost = (pricePerKg && addedWeight > 0) ? Math.round(pricePerKg * addedWeight) : 0;
@@ -1418,10 +1486,25 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       newAdjustments.unshift(newAdj);
     }
 
+    const entrySizeShort = fmtSizeShort(data.thickness, data.diameter);
+    const entrySpec = fmtSpec(data.brand, data.thickness, data.diameter);
+    const extraEntryParts: string[] = [];
+    if (type === 'branch' || (type === 'loose' && data.branchCount)) {
+      extraEntryParts.push(`${addedCount} شاخه ${data.lengthMeters || data.branchLengthMeters || 6} متری`);
+    } else if (type === 'coil_carton') {
+      extraEntryParts.push(`${addedCount} کلاف ${data.coilLengthMeters || 50} متری`);
+    } else if (type === 'coil' && data.lengthMeters) {
+      extraEntryParts.push(`طول ${data.lengthMeters} متر`);
+    } else if (type === 'pallet') {
+      extraEntryParts.push(`${addedCount} قرقره`);
+    } else if (type === 'coil_pallet') {
+      extraEntryParts.push(`${addedCount} کارتن`);
+    }
+
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'entry',
-      title: title,
+      title: `${title} — سایز ${entrySizeShort}`,
       category: type,
       itemsCount: addedCount,
       totalWeightKg: addedWeight,
@@ -1429,9 +1512,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `ثبت ورود جدید توسط ${currentUser?.fullName || 'کاربر'} از تامین‌کننده ${supplierName}. خریدار / پرداخت‌کننده: ${purchaserName}.${
-        purchaseCost > 0 ? ` مبلغ کل خرید بار: ${formatToman(purchaseCost)} (به موجودی نقدی ${purchaserName} اضافه شد).` : ''
-      }`,
+      details: `${entrySpec} | وزن: ${addedWeight} کیلوگرم${extraEntryParts.length ? ` | ${extraEntryParts.join(' | ')}` : ''} | خریدار: ${purchaserName}${pricePerKg ? ` | فی خرید: ${formatToman(pricePerKg)}` : ''}${data.notes ? ` | ${data.notes}` : ''}`,
       pricePerKg: pricePerKg,
       totalPrice: purchaseCost > 0 ? purchaseCost : undefined,
       purchaser: purchaserName,
@@ -1531,28 +1612,30 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       partnerDeductions[targetAcc].amount += lineTotal;
       partnerDeductions[targetAcc].cost += lineCost;
 
+      const catLabel =
+        item.category === 'pallet'
+          ? 'پالت قرقره'
+          : item.category === 'reel'
+          ? 'قرقره'
+          : item.category === 'coil_pallet'
+          ? 'پالت کلاف'
+          : item.category === 'coil_carton'
+          ? 'کارتن کلاف'
+          : item.category === 'coil'
+          ? 'کلاف'
+          : item.category === 'branch'
+          ? 'شاخه'
+          : 'خورده';
+
       invoiceLineItems.push({
         id: `li-${Date.now()}-${index}`,
         description: item.description,
         brand: item.brand,
         thickness: item.thickness,
         diameter: item.diameter,
-        categoryName:
-          item.category === 'pallet'
-            ? 'پالت قرقره'
-            : item.category === 'reel'
-            ? 'قرقره'
-            : item.category === 'coil_pallet'
-            ? 'پالت کلاف'
-            : item.category === 'coil_carton'
-            ? 'کارتن کلاف'
-            : item.category === 'coil'
-            ? 'کلاف'
-            : item.category === 'branch'
-            ? 'شاخه'
-            : 'خورده',
-        quantity: 1,
-        unit: 'کیلوگرم',
+        categoryName: catLabel,
+        quantity: item.count || item.coilsCount || 1,
+        unit: item.count ? 'شاخه' : item.coilsCount ? 'کلاف' : 'کیلوگرم',
         weightKg: item.weightKg,
         unitPrice: itemUnitPrice,
         buyPricePerKg: itemBuyPrice,
@@ -1562,8 +1645,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         purchaser: purchaserName,
       });
 
+      const countTag = item.count ? `، ${item.count} شاخه` : item.coilsCount ? `، ${item.coilsCount} کلاف` : '';
       itemSummaries.push(
-        `${item.description} - ${item.brand} (وزن: ${item.weightKg} کیلوگرم ، فی فروش: ${itemUnitPrice.toLocaleString('fa-IR')} تومان ، فی خرید: ${itemBuyPrice.toLocaleString('fa-IR')} تومان ، سود: ${lineProfit.toLocaleString('fa-IR')} تومان)`
+        `${catLabel}: ${item.description} | ${fmtSpec(item.brand, item.thickness, item.diameter)} | ${item.weightKg} کیلوگرم${countTag} | فی فروش: ${itemUnitPrice.toLocaleString('fa-IR')} تومان`
       );
 
       // Categorize items
@@ -1751,10 +1835,23 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       status: 'proforma',
     };
 
+    const compactItemSpecs = invoiceLineItems
+      .map(
+        (li) =>
+          `${li.categoryName} (${li.brand}، سایز ${fmtSizeShort(li.thickness, li.diameter)}، ${li.weightKg} ک‌گ${li.quantity > 1 ? `، ${li.quantity} ${li.unit}` : ''})`
+      )
+      .join(' + ');
+
+    const firstLine = invoiceLineItems[0];
+    const txTitle =
+      invoiceLineItems.length === 1 && firstLine
+        ? `خروج ${firstLine.categoryName} — سایز ${fmtSizeShort(firstLine.thickness, firstLine.diameter)} (${firstLine.brand})`
+        : `خروج ${itemsToExit.length} قلم کالا (${Array.from(new Set(invoiceLineItems.map((i) => formatDiameter(i.diameter, state.warehouseProfile.unitSettings?.diameterUnit)))).join('، ')})`;
+
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'exit',
-      title: `خروج کالا و صدور پیش‌فاکتور ${invoiceNum}`,
+      title: txTitle,
       category: itemsToExit[0]?.category || 'pallet',
       itemsCount: itemsToExit.length,
       totalWeightKg: totalWeight,
@@ -1763,7 +1860,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `صدور پیش‌فاکتور برای ${customerName} به وزن کل ${totalWeight} کیلوگرم.`,
+      details: `${compactItemSpecs} | وزن کل: ${totalWeight} کیلوگرم`,
       pricePerKg: pricePerKg,
       totalPrice: totalAmount,
       itemSummaries: itemSummaries,
@@ -1908,14 +2005,17 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         } else if (orig.category === 'loose') {
           const newLoose: LooseItem = {
             id: `los-rest-${Date.now()}-${idx}`,
-            code: `LSE-RST-${Math.floor(100 + Math.random() * 900)}`,
+            code: orig.serialNo || `LSE-RST-${Math.floor(100 + Math.random() * 900)}`,
             brand: orig.brand,
             thickness: orig.thickness,
             diameter: orig.diameter,
             weightKg: orig.weightKg,
+            ...(orig.count ? { branchCount: orig.count, branchLengthMeters: orig.lengthMeters || 6 } : {}),
             description: `برگشتی از پیش‌فاکتور ${inv.invoiceNumber}`,
-            originType: 'direct_entry',
+            originType: orig.count ? 'opened_branch' : 'direct_entry',
             entryDate: getPersianDateString(),
+            purchaser: orig.purchaser,
+            buyPricePerKg: orig.buyPricePerKg,
             notes: `برگشت به انبار پس از لغو پیش‌فاکتور ${inv.invoiceNumber}`,
           };
           updatedLoose.unshift(newLoose);
@@ -1965,10 +2065,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : i
     );
 
+    const cancelSpecs = inv.items
+      .map((li) => `${li.categoryName} (${li.brand}، سایز ${fmtSizeShort(li.thickness, li.diameter)}، ${li.weightKg} ک‌گ)`)
+      .join(' + ');
+
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'entry',
-      title: `لغو پیش‌فاکتور ${inv.invoiceNumber} و برگشت بار به موجودی انبار`,
+      title: `لغو پیش‌فاکتور ${inv.invoiceNumber} و برگشت به انبار`,
       category: 'loose',
       itemsCount: inv.items.length,
       totalWeightKg: inv.totalWeightKg,
@@ -1977,7 +2081,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `پیش‌فاکتور شماره ${inv.invoiceNumber} مربوط به مشتری ${inv.customerName} لغو شد و تمام بار به وزن ${inv.totalWeightKg} کیلوگرم خودکار به موجودی انبار بازگردانده شد.`,
+      details: `${cancelSpecs} | وزن برگشتی: ${inv.totalWeightKg} کیلوگرم`,
+      itemSummaries: inv.items.map((li) => `${li.categoryName}: ${li.description} (${fmtSpec(li.brand, li.thickness, li.diameter)} | ${li.weightKg} ک‌گ)`),
     };
 
     updatePresentState({
@@ -2207,11 +2312,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         : i
     );
 
+    const officialItemSpecs = inv.items
+      .map((li) => `${li.categoryName} (${li.brand}، سایز ${fmtSizeShort(li.thickness, li.diameter)}، ${li.weightKg} ک‌گ)`)
+      .join(' + ');
+
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'exit',
-      title: `تایید خروج قطعی کالا و صدور فاکتور رسمی ${officialNum}`,
-      category: 'pallet',
+      title: `تایید خروج قطعی (${officialNum}) — ${inv.items[0] ? `سایز ${fmtSizeShort(inv.items[0].thickness, inv.items[0].diameter)}` : `${inv.totalWeightKg} ک‌گ`}`,
+      category: (inv.originalItems?.[0]?.category) || 'pallet',
       itemsCount: inv.items.length,
       totalWeightKg: inv.totalWeightKg,
       buyerOrSupplier: inv.customerName,
@@ -2219,9 +2328,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: detailsMsg + (totalChequesAmount > 0 ? ` (تعداد ${chequesList?.length} فقره چک به مبلغ کل ${formatToman(totalChequesAmount)} ثبت گردید)` : ''),
+      details: `${officialItemSpecs ? `اقلام: ${officialItemSpecs} | ` : ''}${detailsMsg}${totalChequesAmount > 0 ? ` | ${chequesList?.length} فقره چک (${formatToman(totalChequesAmount)})` : ''}`,
       totalPrice: inv.totalAmount,
       paymentAllocation: allocation,
+      itemSummaries: inv.items.map((li) => `${li.categoryName}: ${li.description} | ${fmtSpec(li.brand, li.thickness, li.diameter)} | ${li.weightKg} کیلوگرم`),
     };
 
     const nextState = {
@@ -2396,10 +2506,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const totalWeight = items.reduce((acc, i) => acc + i.weightKg, 0);
 
+    const csgSpecs = items
+      .map((i) => `${i.description} (${fmtSpec(i.brand, i.thickness, i.diameter)}، ${i.weightKg} ک‌گ)`)
+      .join(' + ');
+
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'consignment_out',
-      title: `انتقال ${items.length} مورد کالا به لیست امانی (${recipientName})`,
+      title: `خروج امانی ${items.length} قلم (${recipientName}) — ${items[0] ? `سایز ${fmtSizeShort(items[0].thickness, items[0].diameter)}` : ''}`,
       category: items[0].category,
       itemsCount: items.length,
       totalWeightKg: totalWeight,
@@ -2407,7 +2521,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `خروج امانی اقلام از انبار به تحویل‌گیرنده: ${recipientName} (${recipientPhone || 'بدون شماره'}). مهلت بازگشت: ${expectedReturnDate || 'تعیین نشده'}. ${notes}`,
+      details: `${csgSpecs} | مهلت بازگشت: ${expectedReturnDate || 'تعیین نشده'}${notes ? ` | ${notes}` : ''}`,
+      itemSummaries: items.map((i) => `${i.description} | ${fmtSpec(i.brand, i.thickness, i.diameter)} | ${i.weightKg} کیلوگرم`),
     };
 
     updatePresentState({
@@ -2644,8 +2759,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         thickness: csg.thickness,
         diameter: csg.diameter,
         weightKg: csg.weightKg,
+        ...(csg.originalItemData?.count
+          ? {
+              branchCount: csg.originalItemData.count,
+              branchLengthMeters: csg.originalItemData.lengthMeters || 6,
+            }
+          : {}),
         description: `برگشتی از امانی ${csg.recipientName} (کد ${csg.code})`,
-        originType: 'direct_entry',
+        originType: csg.originalItemData?.count ? 'opened_branch' : 'direct_entry',
         entryDate: getPersianDateString(),
         notes: `بازگشت به انبار از لیست امانی تحویل‌گیرنده ${csg.recipientName}`,
       });
@@ -2658,7 +2779,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'consignment_return',
-      title: `بازگشت کالای امانی (کد ${csg.code}) به انبار از ${csg.recipientName}`,
+      title: `بازگشت امانی ${csg.code} از ${csg.recipientName} — سایز ${fmtSizeShort(csg.thickness, csg.diameter)}`,
       category: csg.category,
       itemsCount: 1,
       totalWeightKg: csg.weightKg,
@@ -2666,7 +2787,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `کالای امانی کد ${csg.code} تحویلی به ${csg.recipientName} به وزن ${csg.weightKg} کیلوگرم مجدداً به انبار اضافه گردید.`,
+      details: `${fmtSpec(csg.brand, csg.thickness, csg.diameter)} | وزن ${csg.weightKg} کیلوگرم از امانی ${csg.recipientName} به انبار برگشت.`,
     };
 
     updatePresentState({
@@ -2730,7 +2851,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'exit',
-      title: `تبدیل کالای امانی (${csg.code}) به پیش‌فاکتور فروش ${invNum}`,
+      title: `فروش کالای امانی ${csg.code} (${invNum}) — سایز ${fmtSizeShort(csg.thickness, csg.diameter)}`,
       category: csg.category,
       itemsCount: 1,
       totalWeightKg: csg.weightKg,
@@ -2739,7 +2860,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `کالای امانی کد ${csg.code} تحویلی به ${csg.recipientName} به وزن ${csg.weightKg} کیلوگرم به پیش‌فاکتور فروش ${invNum} تبدیل شد.`,
+      details: `${fmtSpec(csg.brand, csg.thickness, csg.diameter)} | وزن ${csg.weightKg} کیلوگرم | فی ${formatToman(unitPrice)} | تبدیل از امانی به پیش‌فاکتور`,
       pricePerKg: unitPrice,
       totalPrice: totalAmount,
     };
@@ -3161,34 +3282,64 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     let newBranches = [...state.branches];
     let newLoose = [...state.loose];
     let itemTitle = '';
+    let itemDetails = '';
+    let itemWeight = 0;
 
     if (category === 'pallet') {
       const p = newPallets.find((x) => x.id === id);
       itemTitle = p ? `پالت قرقره ${p.palletCode}` : 'پالت قرقره';
+      if (p) {
+        itemWeight = p.reels.reduce((s, r) => s + r.weightKg, 0);
+        itemDetails = `${fmtSpec(p.brand, p.thickness, p.diameter)} | ${p.reels.length} قرقره | وزن ${itemWeight} کیلوگرم`;
+      }
       newPallets = newPallets.filter((x) => x.id !== id);
     } else if (category === 'reel') {
       const r = newReels.find((x) => x.id === id);
       itemTitle = r ? `قرقره ${r.reelCode}` : 'قرقره';
+      if (r) {
+        itemWeight = r.weightKg;
+        itemDetails = `${fmtSpec(r.brand, r.thickness, r.diameter)} | وزن ${itemWeight} کیلوگرم`;
+      }
       newReels = newReels.filter((x) => x.id !== id);
     } else if (category === 'coil_pallet') {
       const cp = newCoilPallets.find((x) => x.id === id);
       itemTitle = cp ? `پالت کلاف ${cp.palletCode}` : 'پالت کلاف';
+      if (cp) {
+        itemWeight = cp.cartons.reduce((s, c) => s + c.weightKg, 0);
+        itemDetails = `${fmtSpec(cp.brand, cp.thickness, cp.diameter)} | ${cp.cartons.length} کارتن | وزن ${itemWeight} کیلوگرم`;
+      }
       newCoilPallets = newCoilPallets.filter((x) => x.id !== id);
     } else if (category === 'coil_carton') {
       const cc = newCoilCartons.find((x) => x.id === id);
       itemTitle = cc ? `کارتن کلاف ${cc.cartonCode}` : 'کارتن کلاف';
+      if (cc) {
+        itemWeight = cc.weightKg;
+        itemDetails = `${fmtSpec(cc.brand, cc.thickness, cc.diameter)} | ${cc.coilsCount} کلاف ${cc.coilLengthMeters} متری | وزن ${itemWeight} کیلوگرم`;
+      }
       newCoilCartons = newCoilCartons.filter((x) => x.id !== id);
     } else if (category === 'coil') {
       const c = newCoils.find((x) => x.id === id);
       itemTitle = c ? `کلاف ${c.code}` : 'کلاف';
+      if (c) {
+        itemWeight = c.weightKg;
+        itemDetails = `${fmtSpec(c.brand, c.thickness, c.diameter)} | وزن ${itemWeight} کیلوگرم`;
+      }
       newCoils = newCoils.filter((x) => x.id !== id);
     } else if (category === 'branch') {
       const b = newBranches.find((x) => x.id === id);
       itemTitle = b ? `شاخه ${b.code}` : 'شاخه';
+      if (b) {
+        itemWeight = b.totalWeightKg;
+        itemDetails = `${fmtSpec(b.brand, b.thickness, b.diameter)} | ${b.count} شاخه ${b.lengthMeters} متری | وزن ${itemWeight} کیلوگرم`;
+      }
       newBranches = newBranches.filter((x) => x.id !== id);
     } else if (category === 'loose') {
       const l = newLoose.find((x) => x.id === id);
       itemTitle = l ? `بار خورده ${l.code}` : 'بار خورده';
+      if (l) {
+        itemWeight = l.weightKg;
+        itemDetails = `${fmtSpec(l.brand, l.thickness, l.diameter)}${l.branchCount ? ` | ${l.branchCount} شاخه` : ''} | وزن ${itemWeight} کیلوگرم`;
+      }
       newLoose = newLoose.filter((x) => x.id !== id);
     }
 
@@ -3230,14 +3381,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         {
           id: `trx-${Date.now()}`,
           type: 'exit',
-          title: `حذف ${itemTitle} از موجودی انبار`,
+          title: `حذف اصلاحی ${itemTitle}`,
           category: category,
           itemsCount: 1,
-          totalWeightKg: 0,
+          totalWeightKg: itemWeight,
           registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
           userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
           timestamp: getPersianDateTimeString(),
-          details: `حذف اصلاحی کالا (${itemTitle}) از موجودی توسط ${currentUser ? currentUser.fullName : 'کاربر'}`,
+          details: itemDetails || `حذف اصلاحی ${itemTitle} از موجودی انبار`,
         },
         ...state.transactions,
       ],
@@ -3495,8 +3646,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           thickness: csg.thickness,
           diameter: csg.diameter,
           weightKg: csg.weightKg,
+          ...(csg.originalItemData?.count
+            ? {
+                branchCount: csg.originalItemData.count,
+                branchLengthMeters: csg.originalItemData.lengthMeters || 6,
+              }
+            : {}),
           description: `برگشتی از امانی ${csg.recipientName} (کد ${csg.code})`,
-          originType: 'direct_entry',
+          originType: csg.originalItemData?.count ? 'opened_branch' : 'direct_entry',
           entryDate: getPersianDateString(),
           notes: `بازگشت به انبار از لیست امانی تحویل‌گیرنده ${csg.recipientName}`,
         });
@@ -3508,7 +3665,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: returnToStock ? 'consignment_return' : 'exit',
-      title: `حذف رکورد امانی (کد ${csg.code})`,
+      title: `حذف امانی ${csg.code} — سایز ${fmtSizeShort(csg.thickness, csg.diameter)}`,
       category: csg.category,
       itemsCount: 1,
       totalWeightKg: csg.weightKg,
@@ -3516,7 +3673,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `رکورد امانی کد ${csg.code} مربوط به ${csg.recipientName} به وزن ${csg.weightKg} کیلوگرم از سیستم حذف شد.${returnToStock ? ' (موجودی کالا به انبار بازگردانده شد)' : ''}`,
+      details: `${fmtSpec(csg.brand, csg.thickness, csg.diameter)} | وزن ${csg.weightKg} کیلوگرم${returnToStock ? ' | برگشت به انبار' : ''}`,
     };
 
     const config = getSupabaseConfig();
@@ -3602,8 +3759,20 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (target) {
           const rem = Math.max(0, Math.round((target.weightKg - deductW) * 100) / 100);
           if (rem > 0.05) {
+            let remBranches = target.branchCount;
+            if (typeof target.branchCount === 'number' && target.branchCount > 0) {
+              const avgB = target.weightKg / target.branchCount;
+              const usedB = Math.max(1, Math.round(deductW / (avgB || 1)));
+              remBranches = Math.max(0, target.branchCount - usedB);
+            }
             updatedLoose = updatedLoose.map((l) =>
-              l.id === id ? { ...l, weightKg: rem } : l
+              l.id === id
+                ? {
+                    ...l,
+                    weightKg: rem,
+                    ...(typeof remBranches === 'number' ? { branchCount: remBranches } : {}),
+                  }
+                : l
             );
           } else {
             updatedLoose = updatedLoose.filter((l) => l.id !== id);
@@ -3682,16 +3851,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               );
             } else {
               updatedBranches = updatedBranches.filter((b) => b.id !== id);
-              updatedLoose.push({
+              updatedLoose.unshift({
                 id: `los-cons-${Date.now()}`,
                 code: `LSE-BRN-${target.code}`,
                 brand: target.brand,
                 thickness: target.thickness,
                 diameter: target.diameter,
                 weightKg: rem,
+                branchCount: remCount > 0 ? remCount : undefined,
+                branchLengthMeters: target.lengthMeters,
                 purchaser: target.purchaser,
                 buyPricePerKg: target.buyPricePerKg,
-                description: `باقیمانده بندیل شاخه ${target.code} پس از مصرف کارخانه (${itemData.purpose})`,
+                description: `باقیمانده بندیل شاخه ${target.code} (${remCount} شاخه) پس از مصرف کارخانه (${itemData.purpose})`,
                 originType: 'opened_branch',
                 entryDate: getPersianDateString(),
                 notes: `برداشت ${deductW} کیلوگرم جهت مصرفی واته`,
@@ -3848,14 +4019,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'exit',
-      title: `مصرف کارخانه (مصرفی واته): ${newConsumable.purpose} (${deductW} کیلوگرم)`,
+      title: `مصرفی واته: ${newConsumable.purpose} — سایز ${fmtSizeShort(itemData.thickness, itemData.diameter)}`,
       category: itemData.sourceItem?.category || 'loose',
       itemsCount: 1,
       totalWeightKg: deductW,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `مصرف مس از ${itemData.sourceCategory} (${itemData.sourceCode}) به وزن ${deductW} کیلوگرم جهت ${newConsumable.purpose}${itemData.sourceItem ? ' (کسر خودکار از موجودی انبار)' : ''}`,
+      details: `${fmtSpec(itemData.brand, itemData.thickness, itemData.diameter)} | وزن مصرفی: ${deductW} کیلوگرم | منبع: ${itemData.sourceCategory} (${itemData.sourceCode})${itemData.notes ? ` | ${itemData.notes}` : ''}`,
     };
 
     const nextState = {
@@ -3885,14 +4056,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const delTx: Transaction = {
       id: `trx-${Date.now()}`,
       type: 'entry',
-      title: `حذف رکورد مصرفی واته: ${target.purpose} (${target.weightKg} کیلوگرم)`,
+      title: `حذف مصرفی واته: ${target.purpose} — سایز ${fmtSizeShort(target.thickness, target.diameter)}`,
       category: 'loose',
       itemsCount: 1,
       totalWeightKg: target.weightKg,
       registeredBy: currentUser ? currentUser.fullName : 'مدیر سیستم',
       userRole: currentUser ? (currentUser.role === 'manager' ? 'مدیر' : 'ادمین انبار') : 'مدیر',
       timestamp: getPersianDateTimeString(),
-      details: `رکورد مصرف کارخانه (${target.purpose}) از ${target.sourceCategory} (${target.sourceCode}) به وزن ${target.weightKg} کیلوگرم حذف شد.`,
+      details: `${fmtSpec(target.brand, target.thickness, target.diameter)} | وزن: ${target.weightKg} کیلوگرم | منبع: ${target.sourceCategory} (${target.sourceCode})`,
     };
 
     updatePresentState({

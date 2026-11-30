@@ -52,7 +52,7 @@ import {
   DIAMETER_OPTIONS,
 } from '../types';
 import { formatKg, formatPersianNumber } from '../utils/persian';
-import { formatThickness, formatDiameter } from '../utils/copper';
+import { formatThickness, formatDiameter, estimateCopperWeightPerMeter } from '../utils/copper';
 
 interface InventoryViewProps {
   onOpenStockEntryModal: () => void;
@@ -261,7 +261,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     weightKg: number,
     purchaser?: string,
     buyPricePerKg?: number,
-    extra?: { coilsCount?: number; coilLengthMeters?: number; palletCode?: string; serialNo?: string }
+    extra?: {
+      coilsCount?: number;
+      coilLengthMeters?: number;
+      palletCode?: string;
+      serialNo?: string;
+      count?: number;
+      lengthMeters?: number;
+    }
   ) => {
     const item: SelectedItemForAction = {
       id,
@@ -1183,13 +1190,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 toggleSimpleItem(
                                   branch.id,
                                   'branch',
-                                  `بندیل شاخه ${branch.code} (${branch.count} شاخه ۶ متری)`,
+                                  `بندیل شاخه ${branch.code} (${formatPersianNumber(branch.count)} شاخه ${formatPersianNumber(branch.lengthMeters)} متری)`,
                                   branch.brand,
                                   branch.thickness,
                                   branch.diameter,
                                   branch.totalWeightKg,
                                   branch.purchaser,
-                                  branch.buyPricePerKg
+                                  branch.buyPricePerKg,
+                                  { count: branch.count, lengthMeters: branch.lengthMeters }
                                 )
                               }
                               className="text-amber-600 focus:outline-hidden cursor-pointer"
@@ -1306,6 +1314,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-3">
                 {filteredLoose.map((item) => {
                   const selected = isSelected(item.id);
+                  const isBranchLoose =
+                    (typeof item.branchCount === 'number' && item.branchCount > 0) ||
+                    item.originType === 'opened_branch' ||
+                    item.code.startsWith('LSE-BRN');
+                  const branchLen = item.branchLengthMeters || 6;
+                  const estBranchW = (estimateCopperWeightPerMeter(item.diameter, item.thickness) || 0.13) * branchLen;
+                  const displayBranchCount =
+                    typeof item.branchCount === 'number' && item.branchCount > 0
+                      ? item.branchCount
+                      : isBranchLoose
+                      ? Math.max(1, Math.round(item.weightKg / (estBranchW || 0.8)))
+                      : 0;
                   const originLabel =
                     item.originType === 'opened_reel'
                       ? 'تفکیک از قرقره'
@@ -1333,13 +1353,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 toggleSimpleItem(
                                   item.id,
                                   'loose',
-                                  `بار خورده ${item.code}`,
+                                  `بار خورده ${item.code}${isBranchLoose ? ` (${formatPersianNumber(displayBranchCount)} شاخه ${formatPersianNumber(branchLen)} متری)` : ''}`,
                                   item.brand,
                                   item.thickness,
                                   item.diameter,
                                   item.weightKg,
                                   item.purchaser,
-                                  item.buyPricePerKg
+                                  item.buyPricePerKg,
+                                  isBranchLoose
+                                    ? { count: displayBranchCount, lengthMeters: branchLen }
+                                    : undefined
                                 )
                               }
                               className="text-amber-600 focus:outline-hidden cursor-pointer"
@@ -1376,7 +1399,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1 text-center text-[11px] bg-slate-50 p-2 rounded-lg">
+                        <div className={`grid ${isBranchLoose ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-1 text-center text-[11px] bg-slate-50 p-2 rounded-lg`}>
                           <div>
                             <span className="text-slate-400 block text-[9px]">ضخامت</span>
                             <span className="font-bold text-slate-800 text-[10px] sm:text-xs truncate block">{formatThickness(item.thickness, unitSettings?.thicknessUnit)}</span>
@@ -1385,6 +1408,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span className="text-slate-400 block text-[9px]">قطر</span>
                             <span className="font-bold text-slate-800 text-[10px] sm:text-xs truncate block">{formatDiameter(item.diameter, unitSettings?.diameterUnit)}</span>
                           </div>
+                          {isBranchLoose && (
+                            <div className="bg-amber-100/70 rounded-md px-1 py-0.5">
+                              <span className="text-amber-800 block text-[9px] font-bold">تعداد شاخه</span>
+                              <span className="font-black text-amber-950 text-[10px] sm:text-xs block">
+                                {formatPersianNumber(displayBranchCount)} شاخه
+                              </span>
+                            </div>
+                          )}
                           <div>
                             <span className="text-slate-400 block text-[9px]">وزن دقیق</span>
                             <span className="font-bold text-amber-950 text-[10px] sm:text-xs block">{formatKg(item.weightKg)}</span>
@@ -1421,7 +1452,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             className="w-full flex items-center justify-center space-x-1.5 space-x-reverse px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black transition-all shadow-xs cursor-pointer"
                           >
                             <MinusCircle className="w-3 h-3" />
-                            <span>برداشت / کسر بار</span>
+                            <span>{isBranchLoose ? 'خروج / برداشت شاخه' : 'خروج / برداشت جزئی'}</span>
                           </button>
                         </div>
                       )}
@@ -1539,9 +1570,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           setDeductLooseModalOpen(false);
           setSelectedLooseItem(null);
         }}
-        onConfirm={(deductKg, notes) => {
+        onConfirm={(deductKg, notes, deductBranchCount) => {
           if (selectedLooseItem) {
-            deductFromLooseItem(selectedLooseItem.id, deductKg, notes);
+            deductFromLooseItem(selectedLooseItem.id, deductKg, notes, deductBranchCount);
           }
         }}
       />

@@ -175,6 +175,8 @@ export interface LooseItem {
   thickness: Thickness;
   diameter: Diameter;
   weightKg: number;
+  branchCount?: number;
+  branchLengthMeters?: number;
   description: string;
   originType: string;
   entryDate: string;

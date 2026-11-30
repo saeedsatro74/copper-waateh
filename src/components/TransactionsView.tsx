@@ -69,7 +69,8 @@ export const TransactionsView: React.FC = () => {
         (tx.details || '').toLowerCase().includes(q) ||
         (tx.buyerOrSupplier || '').toLowerCase().includes(q) ||
         (tx.invoiceNumber || '').toLowerCase().includes(q) ||
-        (tx.registeredBy || '').toLowerCase().includes(q)
+        (tx.registeredBy || '').toLowerCase().includes(q) ||
+        (tx.itemSummaries || []).some((s) => s.toLowerCase().includes(q))
       );
     });
   }, [sortedTransactions, filterType, searchQuery]);
@@ -221,36 +222,47 @@ export const TransactionsView: React.FC = () => {
 
                       {/* Title & Details */}
                       <td
-                        className="py-2.5 px-4 cursor-pointer select-none align-middle max-w-[280px]"
+                        className="py-2.5 px-4 cursor-pointer select-none align-middle min-w-[260px] max-w-[380px]"
                         onClick={() => toggleExpand(tx.id)}
                         title="کلیک کنید تا جزئیات بیشتر باز/بسته شود"
                       >
-                        <div className="font-bold text-slate-900 flex items-center gap-1 flex-wrap">
-                          <span className={isExpanded ? 'whitespace-normal' : 'truncate max-w-[220px] block'}>
+                        <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                          <span className={isExpanded ? 'whitespace-normal' : 'line-clamp-1'}>
                             {tx.title}
                           </span>
                           {tx.invoiceNumber && (
-                            <span className="bg-slate-100 text-slate-700 px-1 py-0.5 rounded text-[8px] font-black shrink-0">
+                            <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[9px] font-black shrink-0">
                               {tx.invoiceNumber}
                             </span>
                           )}
                         </div>
                         {tx.details && (
                           <div
-                            className={`text-[10px] text-slate-400 mt-0.5 transition-all ${
+                            className={`text-[11px] mt-1 transition-all ${
                               isExpanded
-                                ? 'whitespace-normal break-words text-slate-600 bg-amber-50/50 p-1.5 rounded-lg border border-amber-200/30 mt-1'
-                                : 'truncate max-w-[240px]'
+                                ? 'whitespace-normal break-words text-slate-700 bg-amber-50/60 p-2 rounded-lg border border-amber-200/40'
+                                : 'line-clamp-2 text-slate-600 leading-relaxed'
                             }`}
                           >
                             {tx.details}
                           </div>
                         )}
-                        {!isExpanded && (tx.title.length > 28 || (tx.details && tx.details.length > 28)) && (
-                          <span className="text-[9px] text-amber-600 font-black hover:underline mt-0.5 block">
-                            ادامه مطلب...
-                          </span>
+                        {isExpanded && tx.itemSummaries && tx.itemSummaries.length > 0 && (
+                          <ul className="mt-1.5 space-y-1 text-[10px] text-slate-700 bg-slate-50 p-2 rounded-lg border border-slate-200/70">
+                            {tx.itemSummaries.map((sum, sIdx) => (
+                              <li key={sIdx} className="leading-relaxed">
+                                • {sum}
+                              </li>
+                            ))}
+                          </ul>
                         )}
+                        {!isExpanded &&
+                          ((tx.details && tx.details.length > 70) ||
+                            (tx.itemSummaries && tx.itemSummaries.length > 0)) && (
+                            <span className="text-[9px] text-amber-600 font-black hover:underline mt-0.5 block">
+                              مشاهده جزئیات کامل...
+                            </span>
+                          )}
                       </td>
 
                       {/* Registered By */}

@@ -79,6 +79,7 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
   // Standalone item weight/count/length
   const [weightKg, setWeightKg] = useState<number>(initialData?.weightKg || 150);
   const [branchCount, setBranchCount] = useState<number>(20);
+  const [looseBranchCount, setLooseBranchCount] = useState<string>('');
   const [lengthMeters, setLengthMeters] = useState<number>(initialData?.lengthMeters || 50);
 
   useEffect(() => {
@@ -169,7 +170,16 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
       entryData.totalWeightKg = weightKg;
     } else if (category === 'loose') {
       entryData.weightKg = weightKg;
-      entryData.description = notes || 'بار خورده تحویل شده';
+      const parsedLooseBranches = parseInt(looseBranchCount, 10);
+      if (parsedLooseBranches > 0) {
+        entryData.branchCount = parsedLooseBranches;
+        entryData.branchLengthMeters = lengthMeters > 0 ? lengthMeters : 6;
+      }
+      entryData.description =
+        notes ||
+        (parsedLooseBranches > 0
+          ? `بار خورده شاخه (${formatPersianNumber(parsedLooseBranches)} شاخه)`
+          : 'بار خورده تحویل شده');
     }
 
     addStockEntry(category, entryData, supplierName, pricePerKg, purchaser);
@@ -813,6 +823,37 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
                         required
                         value={lengthMeters}
                         onChange={(e) => setLengthMeters(Number(e.target.value))}
+                        className="w-full p-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {category === 'loose' && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        تعداد شاخه (اختیاری):
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={looseBranchCount}
+                        onChange={(e) => setLooseBranchCount(e.target.value)}
+                        placeholder="در صورت شاخه بودن وارد کنید"
+                        className="w-full p-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        طول هر شاخه (متر - اختیاری):
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={lengthMeters}
+                        onChange={(e) => setLengthMeters(Number(e.target.value))}
+                        placeholder="مثلاً ۶"
                         className="w-full p-2.5 bg-white rounded-xl border border-slate-200 text-xs font-bold text-slate-900"
                       />
                     </div>
