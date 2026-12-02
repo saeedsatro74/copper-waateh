@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   User,
-  Key,
   X,
   Warehouse,
   Crown,
@@ -22,12 +21,13 @@ interface LoginModalProps {
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
-  const { state, login, setCurrentUser } = useInventory();
+  const { state, login } = useInventory();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
@@ -44,27 +44,25 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const handleRoleQuickLogin = (role: UserRole) => {
+  const handleRoleSelect = (role: UserRole) => {
     setErrorMsg('');
     const targetUser = state.users.find(
       (u) => u.role === role || (role === 'manager' && u.role === 'admin')
     );
 
     if (targetUser) {
-      setCurrentUser(targetUser);
-      onClose();
+      setUsername(targetUser.username);
+    } else if (role === 'manager') {
+      setUsername('admin');
+    } else if (role === 'warehouse') {
+      setUsername('anbardar');
     } else {
-      if (role === 'manager') {
-        setUsername('admin');
-        setPassword('milad@68');
-      } else if (role === 'warehouse') {
-        setUsername('anbardar');
-        setPassword('123');
-      } else {
-        setUsername('seller');
-        setPassword('123');
-      }
+      setUsername('seller');
     }
+    setPassword('');
+    setTimeout(() => {
+      passwordInputRef.current?.focus();
+    }, 50);
   };
 
   return (
@@ -92,12 +90,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
           <div>
             <div className="text-xs font-bold text-slate-600 mb-2.5 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>انتخاب مستقیم پنل کاربری:</span>
+              <span>انتخاب پنل کاربری (سپس رمز را وارد کنید):</span>
             </div>
             <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
               <button
                 type="button"
-                onClick={() => handleRoleQuickLogin('manager')}
+                onClick={() => handleRoleSelect('manager')}
                 className="p-3 rounded-2xl border border-amber-200 bg-amber-50/50 hover:bg-amber-100 hover:border-amber-400 transition-all text-center cursor-pointer flex flex-col items-center justify-center gap-1.5 group"
               >
                 <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
@@ -109,7 +107,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
 
               <button
                 type="button"
-                onClick={() => handleRoleQuickLogin('warehouse')}
+                onClick={() => handleRoleSelect('warehouse')}
                 className="p-3 rounded-2xl border border-blue-200 bg-blue-50/50 hover:bg-blue-100 hover:border-blue-400 transition-all text-center cursor-pointer flex flex-col items-center justify-center gap-1.5 group"
               >
                 <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
@@ -121,7 +119,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
 
               <button
                 type="button"
-                onClick={() => handleRoleQuickLogin('seller')}
+                onClick={() => handleRoleSelect('seller')}
                 className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100 hover:border-emerald-400 transition-all text-center cursor-pointer flex flex-col items-center justify-center gap-1.5 group"
               >
                 <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
@@ -170,6 +168,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-3" />
                 <input
+                  ref={passwordInputRef}
                   type={showPassword ? 'text' : 'password'}
                   required
                   value={password}

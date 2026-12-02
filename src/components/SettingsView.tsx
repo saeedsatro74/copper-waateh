@@ -40,7 +40,14 @@ export const SettingsView: React.FC = () => {
     deleteBrand,
     clearAllData,
     updateWarehouseProfile,
+    verifyCurrentUserPassword,
+    changePassword,
+    updateUserPassword,
+    isCloudConnected,
+    showToast,
   } = useInventory();
+
+  const isManager = currentUser?.role === 'manager' || currentUser?.role === 'admin';
 
   // Factory / Brand management state
   const [newBrandInput, setNewBrandInput] = useState('');
@@ -74,11 +81,86 @@ export const SettingsView: React.FC = () => {
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [backupDownloadMsg, setBackupDownloadMsg] = useState<string | null>(null);
 
+  // Self-service Password Change State (for every logged-in user)
+  const [currPwd, setCurrPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmNewPwd, setConfirmNewPwd] = useState('');
+  const [showCurrPwd, setShowCurrPwd] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [pwdSuccess, setPwdSuccess] = useState<string | null>(null);
+  const [isSavingPwd, setIsSavingPwd] = useState(false);
+
+  // Manager: Edit specific user password modal
+  const [userToEditPwd, setUserToEditPwd] = useState<{ id: string; fullName: string; username: string } | null>(null);
+  const [targetNewPwd, setTargetNewPwd] = useState('');
+  const [showTargetPwd, setShowTargetPwd] = useState(false);
+  const [targetPwdError, setTargetPwdError] = useState<string | null>(null);
+  const [isUpdatingTargetPwd, setIsUpdatingTargetPwd] = useState(false);
+
   useEffect(() => {
     if (!isProfileDirty) {
       setProfile(state.warehouseProfile);
     }
   }, [state.warehouseProfile, isProfileDirty]);
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    setPwdSuccess(null);
+
+    if (!currPwd.trim()) {
+      setPwdError('لطفاً رمز عبور فعلی خود را وارد نمایید.');
+      return;
+    }
+    if (newPwd.trim().length < 3) {
+      setPwdError('رمز عبور جدید باید حداقل ۳ کاراکتر باشد.');
+      return;
+    }
+    if (newPwd.trim() !== confirmNewPwd.trim()) {
+      setPwdError('رمز عبور جدید و تکرار آن مطابقت ندارند.');
+      return;
+    }
+
+    setIsSavingPwd(true);
+    try {
+      const res = await changePassword(currPwd, newPwd);
+      if (res.success) {
+        setPwdSuccess(res.message);
+        setCurrPwd('');
+        setNewPwd('');
+        setConfirmNewPwd('');
+      } else {
+        setPwdError(res.message);
+      }
+    } finally {
+      setIsSavingPwd(false);
+    }
+  };
+
+  const handleSaveTargetUserPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userToEditPwd) return;
+    setTargetPwdError(null);
+
+    if (targetNewPwd.trim().length < 3) {
+      setTargetPwdError('رمز عبور جدید باید حداقل ۳ کاراکتر باشد.');
+      return;
+    }
+
+    setIsUpdatingTargetPwd(true);
+    try {
+      const res = await updateUserPassword(userToEditPwd.id, targetNewPwd);
+      if (res.success) {
+        setUserToEditPwd(null);
+        setTargetNewPwd('');
+      } else {
+        setTargetPwdError(res.message);
+      }
+    } finally {
+      setIsUpdatingTargetPwd(false);
+    }
+  };
 
   const handleOpenAddUser = () => {
     setFullName('');
@@ -162,12 +244,10 @@ export const SettingsView: React.FC = () => {
       return;
     }
 
-    const isValidPassword = 
-      managerPasswordConfirm.trim() === 'milad@68' || 
-      (currentUser.password && currentUser.password.trim() === managerPasswordConfirm.trim());
+    const isValidPassword = verifyCurrentUserPassword(managerPasswordConfirm);
 
     if (!isValidPassword) {
-      setResetError('رمز عبور مدیر کل وارد شده نادرست است (رمز: milad@68).');
+      setResetError('رمز عبور مدیر کل وارد شده نادرست است.');
       return;
     }
 
@@ -541,19 +621,153 @@ export const SettingsView: React.FC = () => {
           </div>
           <div>
             <h2 className="text-xs font-black text-slate-800">
-              تنظیمات سیستم و مدیریت کاربران
+              {isManager ? 'تنظیمات سیستم و پنل کاربری' : 'تنظیمات پنل کاربری و تغییر رمز عبور'}
             </h2>
           </div>
         </div>
 
-        <button
-          onClick={handleOpenAddUser}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer transition-all shadow-xs"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          <span>افزودن ادمین</span>
-        </button>
+        {isManager && (
+          <button
+            onClick={handleOpenAddUser}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer transition-all shadow-xs"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>افزودن ادمین</span>
+          </button>
+        )}
       </div>
+
+      {/* USER PANEL: SELF-SERVICE PASSWORD CHANGE (ALL LOGGED-IN ROLES) */}
+      {currentUser && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-slate-900 text-amber-400 flex items-center justify-center shrink-0">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-black text-xs text-slate-900">
+                  تنظیمات پنل کاربری و تغییر رمز عبور ({currentUser.fullName})
+                </h3>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  @{currentUser.username}
+                </span>
+              </div>
+            </div>
+
+            <span
+              className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border ${
+                isCloudConnected
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {isCloudConnected
+                ? 'ذخیره خودکار در دیتابیس ابری متصل'
+                : 'ذخیره محلی (دیتابیس ابری متصل نیست)'}
+            </span>
+          </div>
+
+          {pwdError && (
+            <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold rounded-xl flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{pwdError}</span>
+            </div>
+          )}
+
+          {pwdSuccess && (
+            <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{pwdSuccess}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleChangeOwnPassword} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end text-xs">
+            <div>
+              <label className="block text-[10px] font-black text-slate-600 mb-1">
+                رمز عبور فعلی:
+              </label>
+              <div className="relative">
+                <input
+                  type={showCurrPwd ? 'text' : 'password'}
+                  required
+                  dir="ltr"
+                  value={currPwd}
+                  onChange={(e) => {
+                    setCurrPwd(e.target.value);
+                    if (pwdError) setPwdError(null);
+                  }}
+                  placeholder="******"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-hidden focus:border-amber-500 text-left"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrPwd(!showCurrPwd)}
+                  className="absolute left-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  {showCurrPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-black text-slate-600 mb-1">
+                رمز عبور جدید:
+              </label>
+              <div className="relative">
+                <input
+                  type={showNewPwd ? 'text' : 'password'}
+                  required
+                  dir="ltr"
+                  value={newPwd}
+                  onChange={(e) => {
+                    setNewPwd(e.target.value);
+                    if (pwdError) setPwdError(null);
+                  }}
+                  placeholder="حداقل ۳ کاراکتر"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-hidden focus:border-amber-500 text-left"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPwd(!showNewPwd)}
+                  className="absolute left-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  {showNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-black text-slate-600 mb-1">
+                تکرار رمز عبور جدید:
+              </label>
+              <input
+                type={showNewPwd ? 'text' : 'password'}
+                required
+                dir="ltr"
+                value={confirmNewPwd}
+                onChange={(e) => {
+                  setConfirmNewPwd(e.target.value);
+                  if (pwdError) setPwdError(null);
+                }}
+                placeholder="******"
+                className="w-full px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 focus:outline-hidden focus:border-amber-500 text-left"
+              />
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                disabled={isSavingPwd}
+                className="w-full py-2 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSavingPwd ? 'در حال ذخیره...' : 'تغییر رمز عبور'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {resetSuccessMessage && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-850 font-bold text-xs rounded-2xl flex items-center gap-2">
@@ -562,6 +776,7 @@ export const SettingsView: React.FC = () => {
         </div>
       )}
 
+      {isManager && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         {/* Columns Left: Warehouse Information & Parameters (2 columns wide) */}
         <div className="lg:col-span-2 space-y-3">
@@ -783,15 +998,30 @@ export const SettingsView: React.FC = () => {
                         </span>
                       </div>
                     </div>
-                    {u.id !== 'usr-admin' && (
+                    <div className="flex items-center gap-1">
                       <button
-                        onClick={() => deleteUser(u.id)}
-                        className="p-1 text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                        title="حذف کاربر"
+                        type="button"
+                        onClick={() => {
+                          setUserToEditPwd({ id: u.id, fullName: u.fullName, username: u.username });
+                          setTargetNewPwd('');
+                          setTargetPwdError(null);
+                          setShowTargetPwd(false);
+                        }}
+                        className="p-1 text-amber-700 hover:bg-amber-50 rounded-md transition-colors cursor-pointer"
+                        title="تغییر رمز عبور این کاربر"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <KeyRound className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                      {u.id !== 'usr-admin' && (
+                        <button
+                          onClick={() => deleteUser(u.id)}
+                          className="p-1 text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                          title="حذف کاربر"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -911,8 +1141,8 @@ export const SettingsView: React.FC = () => {
             </div>
             <button
               onClick={() => {
-                if (!currentUser || currentUser.role !== 'manager') {
-                  alert('فقط مدیر کل مجاز به پاکسازی داده‌ها است.');
+                if (!currentUser || (currentUser.role !== 'manager' && currentUser.role !== 'admin')) {
+                  showToast('فقط مدیر کل مجاز به پاکسازی داده‌ها است.', 'error');
                   return;
                 }
                 setShowResetModal(true);
@@ -927,6 +1157,80 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
+
+      {/* MODAL: MANAGER CHANGE PASSWORD FOR USER */}
+      {userToEditPwd && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-150 text-right">
+            <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-400" />
+                <h3 className="font-black text-xs">تغییر رمز عبور کاربر</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUserToEditPwd(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveTargetUserPassword} className="p-4 space-y-3 text-xs">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                <span className="font-black text-slate-900 block">{userToEditPwd.fullName}</span>
+                <span className="text-[10px] text-slate-500 font-mono">@{userToEditPwd.username}</span>
+              </div>
+
+              {targetPwdError && (
+                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px] font-bold">
+                  {targetPwdError}
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">رمز عبور جدید:</label>
+                <div className="relative">
+                  <input
+                    type={showTargetPwd ? 'text' : 'password'}
+                    required
+                    autoFocus
+                    dir="ltr"
+                    value={targetNewPwd}
+                    onChange={(e) => setTargetNewPwd(e.target.value)}
+                    placeholder="حداقل ۳ کاراکتر"
+                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-left"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowTargetPwd(!showTargetPwd)}
+                    className="absolute left-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showTargetPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUserToEditPwd(null)}
+                  className="px-3 py-1.5 border border-slate-200 text-slate-600 rounded-xl font-bold cursor-pointer"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUpdatingTargetPwd}
+                  className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isUpdatingTargetPwd ? 'در حال ذخیره...' : 'ذخیره رمز جدید'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: ADD NEW ADMIN USER */}
       {showAddUserModal && (
@@ -1217,7 +1521,7 @@ export const SettingsView: React.FC = () => {
                     setManagerPasswordConfirm(e.target.value);
                     setResetError(null);
                   }}
-                  placeholder="رمز عبور (milad@68)"
+                  placeholder="رمز عبور فعلی مدیر کل"
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-center"
                 />
               </div>

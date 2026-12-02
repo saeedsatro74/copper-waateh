@@ -12,7 +12,6 @@ import {
   Warehouse,
   PlusCircle,
   FileSpreadsheet,
-  CheckCircle2,
   Users,
   Calculator,
   Handshake,
@@ -24,10 +23,10 @@ import {
   Calendar,
   Crown,
   BadgePercent,
-  Sparkles,
+  KeyRound,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
-import { User, UserRole } from '../types';
+import { UserRole } from '../types';
 
 interface HeaderProps {
   activeTab: 'inventory' | 'partners' | 'transactions' | 'statements' | 'invoices' | 'consignments' | 'settings';
@@ -54,12 +53,10 @@ export const Header: React.FC<HeaderProps> = ({
     canRedo,
     undo,
     redo,
-    setCurrentUser,
     selectedItems,
     isCloudConnected,
     isCloudSyncing,
     isOperationLoading,
-    lastActionDescription,
     syncNowWithCloud,
   } = useInventory();
 
@@ -305,41 +302,18 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                     </div>
 
-                    <div className="py-1">
-                      <div className="px-4 py-1.5 text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-amber-500" />
-                        <span>تعویض سریع نقش / کاربر</span>
-                      </div>
-                      {state.users.map((u) => {
-                        const uRoleInfo = getRoleInfo(u.role);
-                        const URoleIcon = uRoleInfo.icon;
-                        const isCurrent = u.id === currentUser.id;
-                        return (
-                          <button
-                            key={u.id}
-                            onClick={() => {
-                              setCurrentUser(u);
-                              setUserDropdownOpen(false);
-                            }}
-                            className={`w-full text-right px-4 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                              isCurrent
-                                ? 'text-amber-800 font-bold bg-amber-50/80 border-r-4 border-amber-600'
-                                : 'text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2">
-                              <URoleIcon className="w-3.5 h-3.5 text-slate-400" />
-                              <span>{u.fullName}</span>
-                            </div>
-                            <span className="text-[10px] text-slate-500 font-medium">
-                              {uRoleInfo.short}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
                     <div className="border-t border-slate-100 pt-1 mt-1 space-y-0.5">
+                      <button
+                        onClick={() => {
+                          setUserDropdownOpen(false);
+                          setActiveTab('settings');
+                        }}
+                        className="w-full text-right px-4 py-2 text-xs text-amber-800 hover:bg-amber-50 flex items-center space-x-2 space-x-reverse cursor-pointer font-bold"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                        <span>پنل کاربری و تغییر رمز عبور</span>
+                      </button>
+
                       <button
                         onClick={() => {
                           setUserDropdownOpen(false);
@@ -468,20 +442,18 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* 7. تنظیمات (Manager only) */}
-            {isManager && (
-              <button
-                onClick={() => setActiveTab('settings')}
-                className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
-                  activeTab === 'settings'
-                    ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
-              >
-                <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span>تنظیمات</span>
-              </button>
-            )}
+            {/* 7. تنظیمات / پنل کاربری (All logged-in users; Manager sees full settings, others see User Panel & Password Change) */}
+            <button
+              onClick={() => setActiveTab('settings')}
+              className={`flex items-center space-x-1.5 space-x-reverse px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                activeTab === 'settings'
+                  ? 'bg-white text-amber-700 shadow-xs border border-amber-200'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>{isManager ? 'تنظیمات' : 'تنظیمات پنل کاربر'}</span>
+            </button>
           </nav>
         </div>
       </div>

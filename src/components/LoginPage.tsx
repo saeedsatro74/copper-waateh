@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   User,
   Eye,
@@ -17,13 +17,14 @@ import { useInventory } from '../context/InventoryContext';
 import { UserRole } from '../types';
 
 export const LoginPage: React.FC = () => {
-  const { state, login, setCurrentUser } = useInventory();
+  const { state, login } = useInventory();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,27 +42,25 @@ export const LoginPage: React.FC = () => {
     }, 250);
   };
 
-  const handleRoleQuickLogin = (role: UserRole) => {
+  const handleRoleSelect = (role: UserRole) => {
     setErrorMsg('');
     const targetUser = state.users.find(
       (u) => u.role === role || (role === 'manager' && u.role === 'admin')
     );
 
     if (targetUser) {
-      setCurrentUser(targetUser);
+      setUsername(targetUser.username);
+    } else if (role === 'manager') {
+      setUsername('admin');
+    } else if (role === 'warehouse') {
+      setUsername('anbardar');
     } else {
-      // Fallback: fill form
-      if (role === 'manager') {
-        setUsername('admin');
-        setPassword('milad@68');
-      } else if (role === 'warehouse') {
-        setUsername('anbardar');
-        setPassword('123');
-      } else {
-        setUsername('seller');
-        setPassword('123');
-      }
+      setUsername('seller');
     }
+    setPassword('');
+    setTimeout(() => {
+      passwordInputRef.current?.focus();
+    }, 50);
   };
 
   return (
@@ -95,16 +94,16 @@ export const LoginPage: React.FC = () => {
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-black text-slate-700 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                انتخاب سریع نقش کاربری (۳ پنل کاربری):
+                انتخاب پنل کاربری (سپس رمز عبور را وارد کنید):
               </span>
-              <span className="text-[11px] text-slate-400 font-medium">کلیک برای ورود مستقیم</span>
+              <span className="text-[11px] text-slate-400 font-medium">انتخاب نام کاربری</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {/* 1. مدیر کل */}
               <button
                 type="button"
-                onClick={() => handleRoleQuickLogin('manager')}
+                onClick={() => handleRoleSelect('manager')}
                 className="group p-3.5 rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-amber-50/70 to-white hover:border-amber-500 hover:shadow-md transition-all text-right cursor-pointer flex flex-col justify-between relative overflow-hidden"
               >
                 <div className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -122,7 +121,7 @@ export const LoginPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="mt-3 pt-2 border-t border-amber-100 flex items-center justify-between text-[11px] font-bold text-amber-700">
-                  <span>ورود به عنوان مدیر</span>
+                  <span>انتخاب حساب مدیر</span>
                   <ArrowLeft className="w-3 h-3 group-hover:-translate-x-1 transition-transform" />
                 </div>
               </button>
@@ -130,7 +129,7 @@ export const LoginPage: React.FC = () => {
               {/* 2. انباردار */}
               <button
                 type="button"
-                onClick={() => handleRoleQuickLogin('warehouse')}
+                onClick={() => handleRoleSelect('warehouse')}
                 className="group p-3.5 rounded-2xl border-2 border-blue-200 bg-gradient-to-b from-blue-50/70 to-white hover:border-blue-500 hover:shadow-md transition-all text-right cursor-pointer flex flex-col justify-between relative overflow-hidden"
               >
                 <div className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -148,7 +147,7 @@ export const LoginPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="mt-3 pt-2 border-t border-blue-100 flex items-center justify-between text-[11px] font-bold text-blue-700">
-                  <span>ورود به عنوان انباردار</span>
+                  <span>انتخاب حساب انباردار</span>
                   <ArrowLeft className="w-3 h-3 group-hover:-translate-x-1 transition-transform" />
                 </div>
               </button>
@@ -156,7 +155,7 @@ export const LoginPage: React.FC = () => {
               {/* 3. فروشنده */}
               <button
                 type="button"
-                onClick={() => handleRoleQuickLogin('seller')}
+                onClick={() => handleRoleSelect('seller')}
                 className="group p-3.5 rounded-2xl border-2 border-emerald-200 bg-gradient-to-b from-emerald-50/70 to-white hover:border-emerald-500 hover:shadow-md transition-all text-right cursor-pointer flex flex-col justify-between relative overflow-hidden"
               >
                 <div className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -174,7 +173,7 @@ export const LoginPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="mt-3 pt-2 border-t border-emerald-100 flex items-center justify-between text-[11px] font-bold text-emerald-700">
-                  <span>ورود به عنوان فروشنده</span>
+                  <span>انتخاب حساب فروشنده</span>
                   <ArrowLeft className="w-3 h-3 group-hover:-translate-x-1 transition-transform" />
                 </div>
               </button>
@@ -221,6 +220,7 @@ export const LoginPage: React.FC = () => {
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
                   <input
+                    ref={passwordInputRef}
                     type={showPassword ? 'text' : 'password'}
                     required
                     value={password}

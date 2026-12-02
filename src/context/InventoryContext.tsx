@@ -36,6 +36,8 @@ import {
   getSupabaseConfig,
   fetchRemoteInventory,
   saveRemoteInventory,
+  syncUserToSupabase,
+  deleteUserFromSupabase,
 } from '../lib/supabase';
 
 interface InventoryContextType {
@@ -59,9 +61,17 @@ interface InventoryContextType {
   redo: () => void;
   
   // Auth
-  setCurrentUser: (user: User | null) => void;
   login: (username: string, password?: string) => User | null;
   logout: () => void;
+  verifyCurrentUserPassword: (password: string) => boolean;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ success: boolean; message: string; savedToCloud: boolean }>;
+  updateUserPassword: (
+    userId: string,
+    newPassword: string
+  ) => Promise<{ success: boolean; message: string; savedToCloud: boolean }>;
   
   // Inventory operations
   unpackPallet: (palletId: string, selectedReelId?: string) => void;
@@ -255,23 +265,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const lastLocalMutationTime = useRef<number>(0);
   const cloudSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Load previously authenticated user session if valid, otherwise require login (strictly from sessionStorage!)
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const savedSession = sessionStorage.getItem('COPPER_AUTH_USER_V1');
-        if (savedSession) {
-          const parsed = JSON.parse(savedSession);
-          if (parsed && parsed.id && parsed.username) {
-            return parsed;
-          }
-        }
-      } catch (e) {
-        console.warn('Failed to parse auth session:', e);
-      }
-    }
-    return null; // Require login screen on new browser/session
-  });
+  // Strict in-memory authentication only (NEVER cached in sessionStorage or localStorage)
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const sessionStartRef = useRef<number | null>(null);
   const [selectedItems, setSelectedItems] = useState<SelectedItemForAction[]>([]);
 
   // Toast Notifications
@@ -289,58 +285,69 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Update session storage when currentUser changes
+  // Ensure any legacy auth session cache is cleared on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
-        if (currentUser) {
-          sessionStorage.setItem('COPPER_AUTH_USER_V1', JSON.stringify(currentUser));
-        } else {
-          sessionStorage.removeItem('COPPER_AUTH_USER_V1');
-        }
-      } catch (e) {
-        console.warn('SessionStorage save error:', e);
-      }
+        sessionStorage.removeItem('COPPER_AUTH_USER_V1');
+        localStorage.removeItem('COPPER_AUTH_USER_V1');
+      } catch {}
     }
-  }, [currentUser]);
+  }, []);
 
-  // 10-minute Inactivity Auto-logout (throttled so mousemove never causes main-thread churn)
+  // Strict 10-minute session auto-logout (logs out 10 minutes after login, even across tab sleep)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      sessionStartRef.current = null;
+      return;
+    }
 
-    let timeoutId: ReturnType<typeof setTimeout>;
-    let lastReset = Date.now();
+    const SESSION_LIMIT_MS = 10 * 60 * 1000; // 10 minutes
+    if (!sessionStartRef.current) {
+      sessionStartRef.current = Date.now();
+    }
 
-    const scheduleLogout = () => {
-      if (timeoutId) clearTimeout(timeoutId);
-      // 10 minutes = 600,000 ms
-      timeoutId = setTimeout(() => {
-        logout();
-        showToast('شما به دلیل ۱۰ دقیقه عدم فعالیت، به صورت خودکار از سیستم خارج شدید.', 'info');
-      }, 600000);
+    let isLoggedOut = false;
+    const performTimedLogout = () => {
+      if (isLoggedOut) return;
+      isLoggedOut = true;
+      sessionStartRef.current = null;
+      setCurrentUser(null);
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.removeItem('COPPER_AUTH_USER_V1');
+          localStorage.removeItem('COPPER_AUTH_USER_V1');
+        } catch {}
+      }
+      showToast('نشست کاربری شما پس از ۱۰ دقیقه به پایان رسید. لطفاً مجدداً وارد شوید.', 'info');
     };
 
-    const resetTimer = () => {
-      const now = Date.now();
-      if (now - lastReset < 5000) return;
-      lastReset = now;
-      scheduleLogout();
+    const checkExpiry = () => {
+      if (sessionStartRef.current && Date.now() - sessionStartRef.current >= SESSION_LIMIT_MS) {
+        performTimedLogout();
+      }
     };
 
-    scheduleLogout();
+    const remaining = Math.max(0, SESSION_LIMIT_MS - (Date.now() - sessionStartRef.current));
+    const timeoutId = setTimeout(performTimedLogout, remaining);
+    const intervalId = setInterval(checkExpiry, 10000);
 
-    const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
-    activityEvents.forEach((event) => {
-      window.addEventListener(event, resetTimer, { passive: true });
-    });
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkExpiry();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', checkExpiry);
 
     return () => {
-      if (timeoutId) clearTimeout(timeoutId);
-      activityEvents.forEach((event) => {
-        window.removeEventListener(event, resetTimer);
-      });
+      clearTimeout(timeoutId);
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', checkExpiry);
     };
-  }, [currentUser]);
+  }, [currentUser, showToast]);
 
   // Helper to commit state changes with bounded undo history and debounced cloud persistence
   const updatePresentState = (newPresent: InventoryState, actionDescription?: string) => {
@@ -443,11 +450,32 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (remote.state) {
         // Double check local mutation time before applying
         if (Date.now() - lastLocalMutationTime.current >= 4000) {
+          const rState = remote.state as InventoryState;
+          const existingUsers: User[] = Array.isArray(rState.users) ? rState.users : [];
+          const mergedUsers = [...existingUsers];
+          initialUsers.forEach((defUser) => {
+            if (!mergedUsers.some((u) => u.username.toLowerCase() === defUser.username.toLowerCase())) {
+              mergedUsers.push(defUser);
+            }
+          });
+          const normalizedRemote: InventoryState = {
+            ...initialInventoryData,
+            ...rState,
+            coilPallets: Array.isArray(rState.coilPallets) ? rState.coilPallets : [],
+            coilCartons: Array.isArray(rState.coilCartons) ? rState.coilCartons : [],
+            consumables: Array.isArray(rState.consumables) ? rState.consumables : [],
+            users: mergedUsers,
+          };
           setHistory((prev) => ({
             past: [...prev.past, prev.present],
-            present: remote.state as InventoryState,
+            present: normalizedRemote,
             future: [],
           }));
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(normalizedRemote));
+            } catch {}
+          }
           setIsCloudConnected(true);
           setLastCloudSyncTime(remote.updatedAt ? new Date(remote.updatedAt).toLocaleTimeString('fa-IR') : 'هم‌اکنون');
         }
@@ -562,7 +590,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return `${formatDiameter(diameter, u?.diameterUnit)} (ضخامت ${formatThickness(thickness, u?.thicknessUnit)})`;
   };
 
-  // Auth functions
+  // Auth functions (password stays in state.users / DB, never exposed in currentUser state or browser session cache)
+  const sanitizeActiveUser = (u: User): User => ({
+    ...u,
+    password: '',
+  });
+
   const login = (username: string, password?: string): User | null => {
     const cleanUsername = (username || '').toLowerCase().trim();
     const cleanPassword = (password || '').trim();
@@ -577,19 +610,31 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (found) {
       // Must match password strictly
       if (found.password && found.password.trim() === cleanPassword) {
-        setCurrentUser(found);
-        return found;
+        const safeUser = sanitizeActiveUser(found);
+        sessionStartRef.current = Date.now();
+        setCurrentUser(safeUser);
+        return safeUser;
       }
     }
     return null;
   };
 
   const logout = () => {
+    sessionStartRef.current = null;
     setCurrentUser(null);
     if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('COPPER_AUTH_USER_V1');
-      localStorage.removeItem('COPPER_AUTH_USER_V1');
+      try {
+        sessionStorage.removeItem('COPPER_AUTH_USER_V1');
+        localStorage.removeItem('COPPER_AUTH_USER_V1');
+      } catch {}
     }
+  };
+
+  const verifyCurrentUserPassword = (password: string): boolean => {
+    if (!currentUser) return false;
+    const realUser = state.users.find((u) => u.id === currentUser.id);
+    if (!realUser || !realUser.password) return false;
+    return realUser.password.trim() === (password || '').trim();
   };
 
   // Toggle item selection for Exit / Issuance
@@ -2995,6 +3040,46 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   };
 
+  // Helper: immediate cloud persist for critical user/password changes (bypasses 300ms debounce)
+  const persistUsersImmediately = async (
+    newState: InventoryState,
+    changedUser?: User
+  ): Promise<boolean> => {
+    const config = getSupabaseConfig();
+    if (!config.isConfigured) {
+      return false;
+    }
+
+    if (cloudSaveTimeoutRef.current) {
+      clearTimeout(cloudSaveTimeoutRef.current);
+      cloudSaveTimeoutRef.current = null;
+    }
+
+    setIsCloudSyncing(true);
+    try {
+      const [remoteRes, userRes] = await Promise.all([
+        saveRemoteInventory(newState),
+        changedUser
+          ? syncUserToSupabase(changedUser)
+          : Promise.resolve<{ success: boolean; error?: string }>({ success: true }),
+      ]);
+
+      if (remoteRes.success && userRes.success) {
+        setIsCloudConnected(true);
+        setLastCloudSyncTime(getTehranTimeString());
+        setCloudSyncError(null);
+        return true;
+      }
+      setCloudSyncError(remoteRes.error || userRes.error || 'خطا در ذخیره دیتابیس');
+      return false;
+    } catch (err: any) {
+      setCloudSyncError(err?.message || 'خطا در ذخیره دیتابیس');
+      return false;
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  };
+
   // User management
   const addUser = (userData: Omit<User, 'id' | 'createdAt'>) => {
     const newUser: User = {
@@ -3006,7 +3091,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       users: [...state.users, newUser],
     };
-    updatePresentState(newState);
+    updatePresentState(newState, 'ثبت کاربر جدید');
+    void persistUsersImmediately(newState, newUser);
   };
 
   const updateUser = (updatedUser: User) => {
@@ -3014,7 +3100,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       users: state.users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
     };
-    updatePresentState(newState);
+    updatePresentState(newState, 'به‌روزرسانی اطلاعات کاربر');
+    void persistUsersImmediately(newState, updatedUser);
   };
 
   const deleteUser = (userId: string) => {
@@ -3022,7 +3109,101 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...state,
       users: state.users.filter((u) => u.id !== userId),
     };
-    updatePresentState(newState);
+    updatePresentState(newState, 'حذف کاربر');
+    if (getSupabaseConfig().isConfigured) {
+      void deleteUserFromSupabase(userId);
+      void persistUsersImmediately(newState);
+    }
+  };
+
+  const changePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string; savedToCloud: boolean }> => {
+    if (!currentUser) {
+      return { success: false, message: 'ابتدا وارد حساب کاربری خود شوید.', savedToCloud: false };
+    }
+
+    const targetUser = state.users.find((u) => u.id === currentUser.id);
+    if (!targetUser) {
+      return { success: false, message: 'حساب کاربری در لیست کاربران یافت نشد.', savedToCloud: false };
+    }
+
+    if ((targetUser.password || '').trim() !== (currentPassword || '').trim()) {
+      return { success: false, message: 'رمز عبور فعلی نادرست است.', savedToCloud: false };
+    }
+
+    const cleanNew = (newPassword || '').trim();
+    if (cleanNew.length < 3) {
+      return { success: false, message: 'رمز عبور جدید باید حداقل ۳ کاراکتر باشد.', savedToCloud: false };
+    }
+
+    const updatedUser: User = { ...targetUser, password: cleanNew };
+    const newState: InventoryState = {
+      ...state,
+      users: state.users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
+    };
+
+    updatePresentState(newState, 'تغییر رمز عبور کاربر');
+    const savedToCloud = await persistUsersImmediately(newState, updatedUser);
+
+    showToast(
+      savedToCloud
+        ? 'رمز عبور شما تغییر کرد و در دیتابیس ابری ذخیره شد.'
+        : 'رمز عبور شما تغییر کرد (ذخیره محلی؛ دیتابیس ابری متصل نیست).',
+      'success'
+    );
+
+    return {
+      success: true,
+      message: savedToCloud
+        ? 'رمز عبور با موفقیت تغییر یافت و در دیتابیس ابری ذخیره شد.'
+        : 'رمز عبور تغییر یافت (در حافظه مرورگر ذخیره شد؛ برای ذخیره ابری تنظیمات Supabase متصل نیست).',
+      savedToCloud,
+    };
+  };
+
+  const updateUserPassword = async (
+    userId: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string; savedToCloud: boolean }> => {
+    if (!currentUser || (currentUser.role !== 'manager' && currentUser.role !== 'admin')) {
+      return { success: false, message: 'فقط مدیر کل مجاز به تغییر رمز سایر کاربران است.', savedToCloud: false };
+    }
+
+    const targetUser = state.users.find((u) => u.id === userId);
+    if (!targetUser) {
+      return { success: false, message: 'کاربر مورد نظر یافت نشد.', savedToCloud: false };
+    }
+
+    const cleanNew = (newPassword || '').trim();
+    if (cleanNew.length < 3) {
+      return { success: false, message: 'رمز عبور جدید باید حداقل ۳ کاراکتر باشد.', savedToCloud: false };
+    }
+
+    const updatedUser: User = { ...targetUser, password: cleanNew };
+    const newState: InventoryState = {
+      ...state,
+      users: state.users.map((u) => (u.id === updatedUser.id ? updatedUser : u)),
+    };
+
+    updatePresentState(newState, `تغییر رمز عبور ${updatedUser.fullName}`);
+    const savedToCloud = await persistUsersImmediately(newState, updatedUser);
+
+    showToast(
+      savedToCloud
+        ? `رمز عبور ${updatedUser.fullName} تغییر کرد و در دیتابیس ابری ذخیره شد.`
+        : `رمز عبور ${updatedUser.fullName} تغییر کرد.`,
+      'success'
+    );
+
+    return {
+      success: true,
+      message: savedToCloud
+        ? `رمز عبور ${updatedUser.fullName} با موفقیت در دیتابیس ذخیره شد.`
+        : `رمز عبور ${updatedUser.fullName} ذخیره شد (دیتابیس ابری متصل نیست).`,
+      savedToCloud,
+    };
   };
 
   const updateChequeStatus = (chequeId: string, newStatus: 'pending' | 'cleared' | 'bounced' | 'returned') => {
@@ -4130,9 +4311,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         reloadFromCloud,
         undo,
         redo,
-        setCurrentUser,
         login,
         logout,
+        verifyCurrentUserPassword,
+        changePassword,
+        updateUserPassword,
         unpackPallet,
         unpackCoilPallet,
         unpackReelToLoose,

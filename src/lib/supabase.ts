@@ -174,8 +174,38 @@ export async function fetchRemoteInventory(): Promise<{
     }
 
     if (data && data.data) {
+      const remoteState = data.data as InventoryState;
+
+      // Also sync users from dedicated warehouse_users table if present
+      try {
+        const { data: usersRows, error: usersErr } = await client
+          .from('warehouse_users')
+          .select('id, full_name, username, password, mobile, role, created_at');
+        if (!usersErr && Array.isArray(usersRows) && usersRows.length > 0) {
+          const remoteUsers = usersRows.map((u: any) => ({
+            id: u.id,
+            fullName: u.full_name,
+            username: u.username,
+            password: u.password ?? undefined,
+            mobile: u.mobile ?? undefined,
+            role: u.role || 'warehouse',
+            createdAt: u.created_at || '',
+          }));
+          // Prefer non-empty passwords from whichever source has the user
+          const existingList = Array.isArray(remoteState.users) ? remoteState.users : [];
+          const mergedMap = new Map(existingList.map((u) => [u.id, u]));
+          remoteUsers.forEach((ru) => {
+            const prev = mergedMap.get(ru.id);
+            mergedMap.set(ru.id, prev ? { ...prev, ...ru, password: ru.password || prev.password } : ru);
+          });
+          remoteState.users = Array.from(mergedMap.values());
+        }
+      } catch (uErr) {
+        console.warn('warehouse_users merge skipped:', uErr);
+      }
+
       return {
-        state: data.data as InventoryState,
+        state: remoteState,
         updatedAt: data.updated_at,
       };
     }
@@ -183,6 +213,56 @@ export async function fetchRemoteInventory(): Promise<{
     return { state: null };
   } catch (err: any) {
     return { state: null, error: err.message };
+  }
+}
+
+export async function syncUserToSupabase(user: {
+  id: string;
+  fullName: string;
+  username: string;
+  password?: string;
+  mobile?: string;
+  role: string;
+  createdAt?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { success: false, error: 'سوپابیس تنظیم نشده است.' };
+  }
+
+  try {
+    const { error } = await client.from('warehouse_users').upsert(
+      {
+        id: user.id,
+        full_name: user.fullName,
+        username: user.username,
+        password: user.password || null,
+        mobile: user.mobile || null,
+        role: user.role || 'warehouse',
+        created_at: user.createdAt || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      console.warn('Failed to upsert user in warehouse_users:', error);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'خطا در ذخیره کاربر' };
+  }
+}
+
+export async function deleteUserFromSupabase(userId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  try {
+    const { error } = await client.from('warehouse_users').delete().eq('id', userId);
+    if (error) {
+      console.warn('Failed to delete user from warehouse_users:', error);
+    }
+  } catch (err) {
+    console.warn('Error deleting user from Supabase:', err);
   }
 }
 

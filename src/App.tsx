@@ -28,12 +28,12 @@ function MainAppContent() {
   useEffect(() => {
     if (!currentUser) return;
     
-    // Seller only has access to inventory & invoices
-    if (isSeller && activeTab !== 'inventory' && activeTab !== 'invoices') {
+    // Seller only has access to inventory, invoices, & user panel settings
+    if (isSeller && activeTab !== 'inventory' && activeTab !== 'invoices' && activeTab !== 'settings') {
       setActiveTab('inventory');
     }
-    // Warehouse has access to inventory, transactions, statements, invoices
-    if (isWarehouse && (activeTab === 'partners' || activeTab === 'consignments' || activeTab === 'settings')) {
+    // Warehouse has access to inventory, transactions, statements, invoices, & user panel settings
+    if (isWarehouse && (activeTab === 'partners' || activeTab === 'consignments')) {
       setActiveTab('inventory');
     }
   }, [currentUser?.role, activeTab, isSeller, isWarehouse]);
@@ -139,7 +139,7 @@ function MainAppContent() {
           <ConsignmentsView onViewInvoice={handleOpenInvoiceToView} />
         )}
 
-        {activeTab === 'settings' && isManager && <SettingsView />}
+        {activeTab === 'settings' && <SettingsView />}
       </main>
 
       {/* Modals */}
