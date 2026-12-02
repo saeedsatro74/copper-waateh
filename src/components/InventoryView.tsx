@@ -52,7 +52,7 @@ import {
   DIAMETER_OPTIONS,
 } from '../types';
 import { formatKg, formatPersianNumber } from '../utils/persian';
-import { formatThickness, formatDiameter, estimateCopperWeightPerMeter } from '../utils/copper';
+import { formatThickness, formatDiameter, estimateCopperWeightPerMeter, isSameDiameter } from '../utils/copper';
 
 interface InventoryViewProps {
   onOpenStockEntryModal: () => void;
@@ -174,8 +174,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       itemThickness.includes(filterThickness);
     const matchesDiameter =
       filterDiameter === 'all' ||
-      itemDiameter === filterDiameter ||
-      itemDiameter.includes(filterDiameter);
+      isSameDiameter(itemDiameter, filterDiameter);
     const matchesSearch =
       !searchQuery.trim() ||
       text.toLowerCase().includes(searchQuery.toLowerCase().trim());

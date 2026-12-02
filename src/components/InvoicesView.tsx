@@ -27,6 +27,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
     useInventory();
   const [searchQuery, setSearchQuery] = useState('');
   const [invoiceToAllocate, setInvoiceToAllocate] = useState<Invoice | null>(null);
+  const [invoiceToReturn, setInvoiceToReturn] = useState<Invoice | null>(null);
 
   const isSeller = currentUser?.role === 'seller';
 
@@ -217,11 +218,10 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                             {!isOfficial && !isCancelled && (
                               <>
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    if (window.confirm(`آیا از برگشت پیش‌فاکتور ${inv.invoiceNumber} به انبار اطمینان دارید؟`)) {
-                                      cancelInvoiceAndReturnToStock(inv.id);
-                                    }
+                                    setInvoiceToReturn(inv);
                                   }}
                                   className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-700 border border-transparent hover:border-rose-100 transition-colors cursor-pointer"
                                   title="لغو و برگشت اقلام به انبار"
@@ -316,12 +316,9 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                         {!isOfficial && !isCancelled && (
                           <>
                             <button
-                              onClick={() => {
-                                if (window.confirm(`آیا از برگشت پیش‌فاکتور ${inv.invoiceNumber} مطمئنید؟`)) {
-                                  cancelInvoiceAndReturnToStock(inv.id);
-                                }
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-black text-[10px]"
+                              type="button"
+                              onClick={() => setInvoiceToReturn(inv)}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-black text-[10px] cursor-pointer"
                             >
                               برگشت به انبار
                             </button>
@@ -368,6 +365,58 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
         invoice={invoiceToAllocate}
         onConfirm={handleConfirmAllocation}
       />
+
+      {/* In-app Return to Stock Confirmation Modal */}
+      {invoiceToReturn && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          onClick={() => setInvoiceToReturn(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200 text-right"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-rose-600 text-white p-4 flex items-center gap-2">
+              <Undo2 className="w-5 h-5 text-rose-100 shrink-0" />
+              <h3 className="font-black text-sm">لغو پیش‌فاکتور و برگشت به موجودی انبار</h3>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3 text-xs text-slate-700 leading-relaxed">
+              <p>
+                آیا از لغو پیش‌فاکتور{' '}
+                <span className="font-black text-slate-900">{invoiceToReturn.invoiceNumber}</span>{' '}
+                (مشتری: <span className="font-bold text-slate-900">{invoiceToReturn.customerName}</span>)
+                و برگشت تمام اقلام آن به موجودی انبار اطمینان دارید؟
+              </p>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between text-[11px]">
+                <span className="text-slate-500">وزن کل برگشتی به انبار:</span>
+                <span className="font-black text-amber-900">{formatKg(invoiceToReturn.totalWeightKg)}</span>
+              </div>
+            </div>
+
+            <div className="p-3 sm:p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setInvoiceToReturn(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-bold text-xs cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelInvoiceAndReturnToStock(invoiceToReturn.id);
+                  setInvoiceToReturn(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>تایید و برگشت به انبار</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

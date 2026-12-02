@@ -53,6 +53,10 @@ export const DIAMETER_OPTIONS: DiameterOption[] = [
   { inchFraction: '7/8"', mm: '22.22', label: '7/8" (۲۲.۲۲ mm)', value: '7/8"' },
   { inchFraction: '1-1/8"', mm: '28.58', label: '1-1/8" (۲۸.۵۸ mm)', value: '1-1/8"' },
   { inchFraction: '1-3/8"', mm: '34.92', label: '1-3/8" (۳۴.۹۲ mm)', value: '1-3/8"' },
+  { inchFraction: '1-5/8"', mm: '41.28', label: '1-5/8" (۴۱.۲۸ mm)', value: '1-5/8"' },
+  { inchFraction: '2-1/8"', mm: '53.98', label: '2-1/8" (۵۳.۹۸ mm)', value: '2-1/8"' },
+  { inchFraction: '2-5/8"', mm: '66.68', label: '2-5/8" (۶۶.۶۸ mm)', value: '2-5/8"' },
+  { inchFraction: '3-1/8"', mm: '79.38', label: '3-1/8" (۷۹.۳۸ mm)', value: '3-1/8"' },
 ];
 
 export type Category = 'pallet' | 'reel' | 'coil_pallet' | 'coil_carton' | 'coil' | 'branch' | 'loose';

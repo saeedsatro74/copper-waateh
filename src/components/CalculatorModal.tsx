@@ -148,7 +148,7 @@ export const CalculatorModal: React.FC<CalculatorModalProps> = ({
             </div>
 
             <div className="grid grid-cols-4 gap-1">
-              {DIAMETER_OPTIONS.slice(0, 8).map((opt) => {
+              {DIAMETER_OPTIONS.map((opt) => {
                 const isSelected = !isCustomDiameter && selectedDiameter === opt.value;
                 return (
                   <button
@@ -171,7 +171,7 @@ export const CalculatorModal: React.FC<CalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsCustomDiameter(true)}
-                className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all border text-center cursor-pointer col-span-4 ${
+                className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all border text-center cursor-pointer col-span-full ${
                   isCustomDiameter
                     ? 'bg-amber-600 text-white border-amber-700 font-black shadow-xs'
                     : 'bg-slate-100 border-slate-300 text-slate-800 hover:bg-slate-200'
